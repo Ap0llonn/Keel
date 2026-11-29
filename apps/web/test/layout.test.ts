@@ -74,10 +74,40 @@ describe('layoutMap', () => {
     });
     const plain = (n: MapNode): PlanningNode => ({ ...n, planned: null, plannedMethodCount: 0, missing: false });
     const m = mapOf([...base.map(plain), planned('A', 'Supervisor'), planned('B', 'Supervisor')], ['User', 'Order']);
-    const pm: PlanningMap = { ...m, nodes: m.nodes as PlanningNode[], edges: [] };
-    const { rows } = layoutMap(pm);
-    expect(rows.find((r) => r.name === 'Order')!.height).toBe(ROW_PAD * 2 + 3 * (NODE_H + GAP) - GAP);
-    // unplanned rows are unchanged
+    const pm: PlanningMap = {
+      ...m, nodes: m.nodes as PlanningNode[], edges: [], plannedRows: [{ name: 'Order', slug: 'order' }],
+    };
+    const { rows, slots, nodes } = layoutMap(pm);
+    const order = rows.find((r) => r.name === 'Order')!;
+    expect(order.height).toBe(ROW_PAD * 2 + 3 * (NODE_H + GAP) - GAP);
+    // unplanned rows are unchanged and get no slot
     expect(rows.find((r) => r.name === 'User')!.height).toBe(ROW_PAD * 2 + 2 * (NODE_H + GAP) - GAP);
+    expect(slots.map((s) => s.lane)).toEqual(['Controller', 'Supervisor', 'Repository']);
+    expect(slots.every((s) => s.slug === 'order' && s.row === 'Order')).toBe(true);
+    // the slot sits below the cell's nodes
+    const b = nodes.find((n) => n.id === 'B')!;
+    expect(slots.find((s) => s.lane === 'Supervisor')).toMatchObject({ x: b.x, y: b.y + NODE_H + GAP });
+    expect(slots.find((s) => s.lane === 'Controller')!.y).toBe(order.y + ROW_PAD);
+  });
+
+  it('gives an empty plan row a "+" slot in every lane', () => {
+    const plain = (n: MapNode): PlanningNode => ({ ...n, planned: null, plannedMethodCount: 0, missing: false });
+    const m = mapOf(base.slice(0, 4), ['Product', 'User']);
+    const pm: PlanningMap = {
+      ...m, rows: [...m.rows, { name: 'Order' }], nodes: m.nodes.map(plain), edges: [],
+      plannedRows: [{ name: 'Order', slug: 'order' }],
+    };
+    const { rows, slots } = layoutMap(pm);
+    const order = rows.find((r) => r.name === 'Order')!;
+    expect(order.height).toBe(ROW_PAD * 2 + NODE_H);
+    expect(slots).toHaveLength(3);
+    expect(slots.map((s) => s.y)).toEqual([order.y + ROW_PAD, order.y + ROW_PAD, order.y + ROW_PAD]);
+    expect(slots.map((s) => s.x)).toEqual([0, 1, 2].map((c) => c * LANE_W + (LANE_W - NODE_W) / 2));
+  });
+
+  it('adds a planned row missing from rows after the others', () => {
+    const { rows, slots } = layoutMap({ ...mapOf(base.slice(0, 4), ['Product', 'User']), plannedRows: [{ name: 'Order', slug: 'order' }] });
+    expect(rows.map((r) => r.name)).toEqual(['Product', 'User', 'Order']);
+    expect(slots).toHaveLength(3);
   });
 });

@@ -1,42 +1,67 @@
 'use client';
 
 import {
-  Background, Controls, Handle, MiniMap, Position, ReactFlow,
-  type Edge, type Node, type NodeProps,
+  Background, Controls, Handle, MiniMap, Position, ReactFlow, useReactFlow,
+  type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react';
-import { memo, useMemo } from 'react';
-import type { ArchitectureMap, MapNode } from '@slice-planner/core';
+import { createContext, memo, useContext, useEffect, useMemo } from 'react';
+import type { PlanningMap, PlanningNode } from '@slice-planner/core';
 import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, UNASSIGNED } from '../lib/layout';
 import { displayName } from '../lib/names';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
 
-type TypeData = { node: MapNode; role: string };
-type BandData = { name: string; width: number; height: number; alt: boolean };
+type TypeData = { node: PlanningNode; role: string };
+type BandData = { name: string; width: number; height: number; alt: boolean; planned: boolean };
 type ColumnData = { name: string; role: string };
+type SlotData = { slug: string; row: string; lane: string; role: string };
+
+/** Lets the "+" slots call back without putting callbacks in node data (keeps nodes memoized). */
+const AddContext = createContext<(slug: string, kind: string) => void>(() => {});
 
 const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
   const { node, role } = data;
   const stubs = node.methods.filter((m) => m.bodyKind === 'notImplemented').length;
   // Selection/dimming come from the wrapper's className so this stays memoized on clicks.
-  const cls = node.typeKind === 'interface' ? 'type-node interface' : 'type-node';
+  const cls = ['type-node', node.typeKind === 'interface' && 'interface', node.planned && 'planned', node.missing && 'missing']
+    .filter(Boolean).join(' ');
+  const name = node.planned?.interfaceName ? `${node.planned.interfaceName} / ${node.name}` : displayName(node.name);
   return (
-    <div className={cls} style={{ ['--node-color' as string]: roleVar(role) }} title={node.id}>
-      <Handle type="target" position={Position.Left} />
-      <div className="name">{displayName(node.name)}</div>
+    <div className={cls} style={{ ['--node-color' as string]: roleVar(role) }} title={node.planned ? name : node.id}>
+      {/* The whole node is a drop target, so a connection can end anywhere on it. */}
+      <Handle type="target" position={Position.Left} className="drop-target" isConnectableStart={false} />
+      <div className="name">{name}</div>
       <div className="meta">
-        <span>{node.typeKind}</span>
-        <span>{node.methods.length} methods</span>
-        {stubs > 0 && <span className="stub">{stubs} TODO</span>}
+        {node.planned ? (
+          <>
+            <span className="tag planned">planned</span>
+            <span>{node.plannedMethodCount} methods</span>
+          </>
+        ) : (
+          <>
+            <span>{node.typeKind}</span>
+            <span>{node.methods.length} methods</span>
+            {stubs > 0 && <span className="stub">{stubs} TODO</span>}
+            {node.plannedMethodCount > 0 && <span className="tag planned">+{node.plannedMethodCount} planned</span>}
+            {node.missing && <span className="tag missing">missing</span>}
+          </>
+        )}
       </div>
-      <Handle type="source" position={Position.Right} />
+      <Handle
+        type="source" position={Position.Right} isConnectable={node.planned !== null}
+        className={node.planned ? 'connect-handle' : undefined}
+        title={node.planned ? 'Drag to another component to connect' : undefined}
+      />
     </div>
   );
 });
 
 function BandNode({ data }: NodeProps<Node<BandData>>) {
   return (
-    <div className="band-node" style={{ width: data.width, height: data.height, background: data.alt ? 'var(--band-alt)' : 'var(--band)' }}>
-      <span className="label">{data.name}</span>
+    <div
+      className={`band-node${data.planned ? ' planned' : ''}`}
+      style={{ width: data.width, height: data.height, background: data.alt ? 'var(--band-alt)' : 'var(--band)' }}
+    >
+      <span className="label">{data.name}{data.planned && ' · plan'}</span>
     </div>
   );
 }
@@ -50,32 +75,58 @@ function ColumnNode({ data }: NodeProps<Node<ColumnData>>) {
   );
 }
 
-const nodeTypes = { type: TypeNode, band: BandNode, column: ColumnNode };
-
-interface Props {
-  map: ArchitectureMap;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+function SlotNode({ data }: NodeProps<Node<SlotData>>) {
+  const add = useContext(AddContext);
+  return (
+    <button
+      type="button" className="slot-node nodrag" style={{ ['--node-color' as string]: roleVar(data.role) }}
+      aria-label={`Add a ${data.lane} to the ${data.row} plan`} title={`Add a ${data.lane}`}
+      onClick={(e) => { e.stopPropagation(); add(data.slug, data.lane); }}
+    >+ {data.lane}</button>
+  );
 }
 
-export function MapView({ map, selectedId, onSelect }: Props) {
+const nodeTypes = { type: TypeNode, band: BandNode, column: ColumnNode, slot: SlotNode };
+
+/** Re-fits the view when `fitKey` changes (focus mode on/off, another plan focused). */
+function FitOnChange({ fitKey }: { fitKey: string }) {
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    const t = setTimeout(() => void fitView({ padding: 0.08, duration: 250 }), 30);
+    return () => clearTimeout(t);
+  }, [fitKey, fitView]);
+  return null;
+}
+
+interface Props {
+  map: PlanningMap;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  onAddComponent: (slug: string, kind: string) => void;
+  /** A drag from a planned node's handle ended on `targetId`. */
+  onConnect: (sourceId: string, targetId: string) => void;
+  fitKey: string;
+}
+
+export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, fitKey }: Props) {
   const layout = useMemo(() => layoutMap(map), [map]);
 
   // Built once per map; selection only swaps classNames below, so node data stays referentially stable.
   const baseNodes = useMemo(() => {
     const roleOf = new Map(map.lanes.map((l) => [l.kind, l.role]));
     const byId = new Map(map.nodes.map((n) => [n.id, n]));
+    const planned = new Set(map.plannedRows.map((r) => r.name));
     const width = layout.columns.length * LANE_W;
     const background: Node[] = [
       ...layout.rows.map((r, i) => ({
         id: `band:${r.name}`, type: 'band', position: { x: 0, y: r.y },
-        data: { name: r.name, width, height: r.height, alt: i % 2 === 1 },
-        selectable: false, draggable: false, focusable: false, zIndex: -2,
+        data: { name: r.name, width, height: r.height, alt: i % 2 === 1, planned: planned.has(r.name) },
+        selectable: false, draggable: false, focusable: false, connectable: false, zIndex: -2,
       })),
       ...layout.columns.map((c) => ({
         id: `col:${c.name}`, type: 'column', position: { x: c.x, y: 0 },
         data: { name: c.name === UNASSIGNED ? UNASSIGNED : c.name, role: c.role },
-        selectable: false, draggable: false, focusable: false, zIndex: -1,
+        selectable: false, draggable: false, focusable: false, connectable: false, zIndex: -1,
       })),
     ];
     const typeNodes: Node[] = layout.nodes.map((p) => {
@@ -86,7 +137,12 @@ export function MapView({ map, selectedId, onSelect }: Props) {
         width: NODE_W, height: NODE_H, draggable: false,
       };
     });
-    return [...background, ...typeNodes];
+    const slots: Node[] = layout.slots.map((s) => ({
+      id: `slot:${s.slug}:${s.lane}`, type: 'slot', position: { x: s.x, y: s.y },
+      data: { slug: s.slug, row: s.row, lane: s.lane, role: roleOf.get(s.lane) ?? 'other' },
+      width: NODE_W, height: NODE_H, selectable: false, draggable: false, focusable: false, connectable: false,
+    }));
+    return [...background, ...typeNodes, ...slots];
   }, [map, layout]);
 
   const { nodes, edges } = useMemo(() => {
@@ -104,19 +160,22 @@ export function MapView({ map, selectedId, onSelect }: Props) {
       : neighbours.has(n.id) ? n
       : { ...n, className: 'is-dimmed' });
 
-    const edges: Edge[] = map.edges.map((e) => {
+    const edges: Edge[] = map.edges.map((e, i) => {
       const active = selectedId !== null && (e.from === selectedId || e.to === selectedId);
+      const planned = e.kind === 'planned';
       return {
-        id: `${e.from}>${e.to}>${e.kind}`,
+        id: `${e.from}>${e.to}>${e.kind}>${i}`,
         source: e.from,
         target: e.to,
         type: 'smoothstep',
         animated: active,
+        label: planned && e.payload ? e.payload : undefined,
+        className: planned ? 'planned-edge' : undefined,
         style: {
-          strokeDasharray: e.kind === 'implements' ? '5 4' : e.kind === 'inherits' ? '2 3' : undefined,
-          stroke: active ? 'var(--accent)' : 'var(--muted)',
-          strokeWidth: active ? 2 : 1,
-          opacity: selectedId === null ? 0.45 : active ? 1 : 0.08,
+          strokeDasharray: planned ? '6 4' : e.kind === 'implements' ? '5 4' : e.kind === 'inherits' ? '2 3' : undefined,
+          stroke: active || planned ? 'var(--accent)' : 'var(--muted)',
+          strokeWidth: active ? 2 : planned ? 1.5 : 1,
+          opacity: selectedId === null ? (planned ? 0.85 : 0.45) : active ? 1 : 0.08,
         },
       };
     });
@@ -124,22 +183,28 @@ export function MapView({ map, selectedId, onSelect }: Props) {
   }, [map, baseNodes, selectedId]);
 
   return (
-    <ReactFlow
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      onNodeClick={(_, n) => n.type === 'type' && onSelect(n.id)}
-      onPaneClick={() => onSelect(null)}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      fitView
-      fitViewOptions={{ padding: 0.08 }}
-      minZoom={0.1}
-      proOptions={{ hideAttribution: true }}
-    >
-      <Background gap={24} size={1} />
-      <Controls showInteractive={false} />
-      <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'type' ? roleVar((n.data as TypeData).role) : 'transparent')} />
-    </ReactFlow>
+    <AddContext.Provider value={onAddComponent}>
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodeClick={(_, n) => n.type === 'type' && onSelect(n.id)}
+        onPaneClick={() => onSelect(null)}
+        onConnect={(c: Connection) => onConnect(c.source, c.target)}
+        isValidConnection={(c) => c.source !== c.target}
+        nodesDraggable={false}
+        nodesConnectable
+        connectOnClick={false}
+        fitView
+        fitViewOptions={{ padding: 0.08 }}
+        minZoom={0.1}
+        proOptions={{ hideAttribution: true }}
+      >
+        <FitOnChange fitKey={fitKey} />
+        <Background gap={24} size={1} />
+        <Controls showInteractive={false} />
+        <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'type' ? roleVar((n.data as TypeData).role) : 'transparent')} />
+      </ReactFlow>
+    </AddContext.Provider>
   );
 }

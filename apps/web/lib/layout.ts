@@ -11,11 +11,19 @@ export const UNASSIGNED = 'Unassigned';
 export interface PositionedNode { id: string; x: number; y: number; laneIndex: number; rowIndex: number }
 export interface Band { name: string; y: number; height: number }
 export interface Column { name: string; role: string; x: number }
+/** Room for the "+" button in one lane cell of a planned row. */
+export interface Slot { slug: string; row: string; lane: string; x: number; y: number }
 
-/** Deterministic grid: one column per lane (Unassigned last), one band per slice row. */
+/**
+ * Deterministic grid: one column per lane (Unassigned last), one band per slice row.
+ * Rows named in `plannedRows` (empty or not) get one "+" slot below the nodes of every lane cell.
+ */
 export function layoutMap(
-  map: Pick<ArchitectureMap, 'lanes' | 'rows'> & { nodes: (MapNode | PlanningNode)[] },
-): { nodes: PositionedNode[]; rows: Band[]; columns: Column[] } {
+  map: Pick<ArchitectureMap, 'lanes' | 'rows'> & {
+    nodes: (MapNode | PlanningNode)[];
+    plannedRows?: { name: string; slug: string }[];
+  },
+): { nodes: PositionedNode[]; rows: Band[]; columns: Column[]; slots: Slot[] } {
   const columns: Column[] = map.lanes.map((l, i) => ({ name: l.kind, role: l.role, x: i * LANE_W }));
   const laneIndex = new Map(map.lanes.map((l, i) => [l.kind, i]));
   const unassigned = map.nodes.some((n) => n.lane === null || !laneIndex.has(n.lane));
@@ -24,6 +32,7 @@ export function layoutMap(
 
   const rowNames = map.rows.map((r) => r.name);
   for (const n of map.nodes) if (!rowNames.includes(n.row)) rowNames.push(n.row);
+  for (const r of map.plannedRows ?? []) if (!rowNames.includes(r.name)) rowNames.push(r.name);
   const rowIndex = new Map(rowNames.map((r, i) => [r, i]));
 
   // Group into cells, interfaces first then by name.
@@ -38,16 +47,14 @@ export function layoutMap(
   }
 
   // A planned row keeps one empty slot per cell, room for the "+" button.
-  const plannedRows = new Set(
-    map.nodes.filter((n) => 'planned' in n && n.planned).map((n) => rowIndex.get(n.row)!),
-  );
+  const slugOfRow = new Map((map.plannedRows ?? []).map((r) => [rowIndex.get(r.name)!, r.slug]));
 
   const rows: Band[] = [];
   let y = HEADER_H;
   rowNames.forEach((name, r) => {
     let max = 0;
     for (let c = 0; c < columns.length; c++) max = Math.max(max, cells.get(`${r}:${c}`)?.length ?? 0);
-    if (plannedRows.has(r)) max += 1;
+    if (slugOfRow.has(r)) max += 1;
     const height = Math.max(ROW_PAD * 2, ROW_PAD * 2 + max * (NODE_H + GAP) - GAP);
     rows.push({ name, y, height });
     y += height;
@@ -66,5 +73,16 @@ export function layoutMap(
       }),
     );
   }
-  return { nodes, rows, columns };
+  const slots: Slot[] = [];
+  for (const [r, slug] of slugOfRow) {
+    map.lanes.forEach((lane, c) => {
+      const count = cells.get(`${r}:${c}`)?.length ?? 0;
+      slots.push({
+        slug, row: rowNames[r]!, lane: lane.kind,
+        x: c * LANE_W + (LANE_W - NODE_W) / 2,
+        y: rows[r]!.y + ROW_PAD + count * (NODE_H + GAP),
+      });
+    });
+  }
+  return { nodes, rows, columns, slots };
 }

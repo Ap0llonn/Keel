@@ -1,11 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ArchitectureMap, MapState } from '@slice-planner/core';
+import {
+  addComponent, connect, plannedNodeId, sliceSlug, type ArchitectureMap, type MapState, type Plan,
+} from '@slice-planner/core';
+import { ConflictDialog } from '../components/ConflictDialog';
 import { Header } from '../components/Header';
 import { Inspector } from '../components/Inspector';
 import { MapView } from '../components/MapView';
+import { NewSliceDialog } from '../components/NewSliceDialog';
+import { PlanInspector } from '../components/PlanInspector';
 import { fetchMap, requestAnalyze } from '../lib/api';
+import { connectTarget, saveIndicator } from '../lib/planning';
+import { usePlanning } from '../lib/usePlanning';
+import { usePlans } from '../lib/usePlans';
 
 const POLL_MS = 1000;
 
@@ -14,6 +22,10 @@ export default function Page() {
   const [connError, setConnError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [warningsOpen, setWarningsOpen] = useState(false);
+  const [newSliceOpen, setNewSliceOpen] = useState(false);
+  /** Shows the plan section alone (plan picked in the header, or an empty plan). */
+  const [planPanel, setPlanPanel] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
   const requested = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -48,12 +60,75 @@ export default function Page() {
 
   const map: ArchitectureMap | null = state && 'map' in state ? state.map : null;
   const analyzing = state?.status === 'analyzing';
-  const selected = map && selectedId ? map.nodes.find((n) => n.id === selectedId) ?? null : null;
+  const session = usePlans();
+  const planning = usePlanning(map, session);
+  const { shownMap, planSlug } = planning;
+  const selected = shownMap && selectedId ? shownMap.nodes.find((n) => n.id === selectedId) ?? null : null;
 
-  // A re-analysis can remove the selected type; drop the stale selection so nothing stays dimmed.
+  // A re-analysis, a removed component or focus mode can hide the selected node; drop the stale
+  // selection so nothing stays dimmed.
   useEffect(() => {
-    if (map && selectedId && !map.nodes.some((n) => n.id === selectedId)) setSelectedId(null);
-  }, [map, selectedId]);
+    if (shownMap && selectedId && !shownMap.nodes.some((n) => n.id === selectedId)) setSelectedId(null);
+  }, [shownMap, selectedId]);
+
+  const select = (id: string | null) => {
+    setSelectedId(id);
+    setPlanPanel(false);
+    const slug = id && shownMap?.nodes.find((n) => n.id === id)?.planned?.slug;
+    if (slug) planning.setPlanSlug(slug);
+  };
+
+  /** Selects a plan: its first component, or the plan section when it has none. */
+  const selectPlan = (slug: string | null, plan: Plan | undefined = slug ? session.entries[slug]?.plan : undefined) => {
+    planning.setPlanSlug(slug);
+    const first = plan?.components.find((c) => c.origin === 'new');
+    setSelectedId(slug && first ? plannedNodeId(slug, first.id) : null);
+    setPlanPanel(slug !== null && !first);
+  };
+
+  const addToRow = (slug: string, kind: string) => {
+    let added: string | null = null;
+    const err = planning.run(slug, (p, ctx) => {
+      const next = addComponent(p, kind, ctx);
+      added = next.components[next.components.length - 1]!.id;
+      return next;
+    }, { immediate: true });
+    setMapError(err);
+    if (added) select(plannedNodeId(slug, added));
+  };
+
+  const connectNodes = (sourceId: string, targetId: string) => {
+    const source = shownMap?.nodes.find((n) => n.id === sourceId)?.planned;
+    if (!source) return setMapError('Connections start from a planned component.');
+    const target = connectTarget(shownMap?.nodes.find((n) => n.id === targetId), source.slug);
+    if ('error' in target) return setMapError(target.error);
+    setMapError(planning.run(source.slug, (p, ctx) => connect(p, source.componentId, target.id, null, ctx)));
+  };
+
+  const renamed = (oldSlug: string, newSlug: string) => {
+    planning.setPlanSlug(newSlug);
+    const prefix = plannedNodeId(oldSlug, '');
+    setSelectedId((id) => (id?.startsWith(prefix) ? plannedNodeId(newSlug, id.slice(prefix.length)) : id));
+  };
+
+  // On failure the plan stays and session.error says why (shown in the problems banner).
+  const deletePlan = async (slug: string) => {
+    await session.remove(slug);
+    setSelectedId((id) => (id?.startsWith(plannedNodeId(slug, '')) ? null : id));
+    setPlanPanel(false);
+  };
+
+  const conflict = Object.entries(session.entries).find(([, e]) => e.status === 'conflict');
+  const warnings = [
+    ...(map?.diagnostics ?? []),
+    ...session.fileErrors.map((f) => `Plan file ${f.file}: ${f.message}`),
+  ];
+  const planEntry = planSlug ? session.entries[planSlug] : undefined;
+  const selectedPlanned = selected?.planned ?? null;
+  const plannedEntry = selectedPlanned ? session.entries[selectedPlanned.slug] : undefined;
+  const plannedComponent = plannedEntry?.plan.components.find((c) => c.id === selectedPlanned?.componentId) ?? null;
+  const problems = [session.error && `Plans: ${session.error}`, planning.conventionsError && `Conventions: ${planning.conventionsError}`, mapError]
+    .filter((x): x is string => Boolean(x));
 
   return (
     <div className="app">
@@ -61,8 +136,21 @@ export default function Page() {
         map={map}
         analyzing={analyzing}
         onAnalyze={analyze}
+        warningCount={warnings.length}
         warningsOpen={warningsOpen}
         onToggleWarnings={() => setWarningsOpen((o) => !o)}
+        planning={{
+          plans: planning.plans,
+          planSlug,
+          onSelectPlan: (slug) => selectPlan(slug),
+          newSliceBlocked: planning.conventions ? null
+            : planning.conventionsError ?? 'No conventions yet: run an analysis first.',
+          onNewSlice: () => setNewSliceOpen(true),
+          focused: planning.focused,
+          onToggleFocus: () => planning.setFocused(!planning.focused),
+          save: saveIndicator(session.entries),
+          saveError: session.error,
+        }}
       />
       <div className="main">
         <div className="canvas">
@@ -87,9 +175,13 @@ export default function Page() {
               <button className="btn primary" onClick={analyze}>Retry</button>
             </div></div>
           )}
-          {map && (
+          {map && shownMap && (
             <>
-              <MapView map={map} selectedId={selectedId} onSelect={setSelectedId} />
+              <MapView
+                map={shownMap} selectedId={selectedId} onSelect={select}
+                onAddComponent={addToRow} onConnect={connectNodes}
+                fitKey={planning.focused ? `focus:${planSlug}` : 'all'}
+              />
               {analyzing && <div className="banner"><div className="spinner" /> Re-analyzing…</div>}
               {state?.status === 'error' && (
                 <div className="banner error">
@@ -97,18 +189,59 @@ export default function Page() {
                   <button className="btn" onClick={analyze}>Retry</button>
                 </div>
               )}
-              {warningsOpen && map.diagnostics.length > 0 && (
+              {problems.length > 0 && (
+                <div className="banner error problems" role="alert">
+                  <ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+                  {mapError && <button className="btn small" onClick={() => setMapError(null)}>Dismiss</button>}
+                </div>
+              )}
+              {warningsOpen && warnings.length > 0 && (
                 <div className="warnings" role="dialog" aria-label="Warnings">
-                  <ul>{map.diagnostics.map((d, i) => <li key={i}>{d}</li>)}</ul>
+                  <ul>{warnings.map((d, i) => <li key={i}>{d}</li>)}</ul>
                 </div>
               )}
             </>
           )}
         </div>
-        {map && selected && (
-          <Inspector map={map} node={selected} onSelect={setSelectedId} onClose={() => setSelectedId(null)} />
+        {map && shownMap && selected && !selectedPlanned && (
+          <Inspector
+            key={selected.id} map={shownMap} node={selected} onSelect={select} onClose={() => setSelectedId(null)}
+            planning={{ map, plans: planning.plans, planSlug, run: planning.run }}
+          />
+        )}
+        {map && selectedPlanned && plannedEntry && (
+          <PlanInspector
+            key={`${selectedPlanned.slug}:${selectedPlanned.componentId}`}
+            plan={plannedEntry.plan} slug={selectedPlanned.slug} component={plannedComponent} map={map}
+            conventions={planning.conventions} run={planning.run} onSelect={select}
+            onRenamed={(next) => renamed(selectedPlanned.slug, next)}
+            onDelete={() => deletePlan(selectedPlanned.slug)} onClose={() => setSelectedId(null)}
+          />
+        )}
+        {map && !selected && planPanel && planSlug && planEntry && (
+          <PlanInspector
+            key={`plan:${planSlug}`}
+            plan={planEntry.plan} slug={planSlug} component={null} map={map}
+            conventions={planning.conventions} run={planning.run} onSelect={select}
+            onRenamed={(next) => renamed(planSlug, next)}
+            onDelete={() => deletePlan(planSlug)} onClose={() => setPlanPanel(false)}
+          />
         )}
       </div>
+      {newSliceOpen && map && planning.conventions && (
+        <NewSliceDialog
+          map={map} conventions={planning.conventions} plans={planning.plans}
+          onClose={() => setNewSliceOpen(false)}
+          onCreate={(plan) => {
+            session.create(plan);
+            setNewSliceOpen(false);
+            selectPlan(sliceSlug(plan.slice), plan);
+          }}
+        />
+      )}
+      {conflict && (
+        <ConflictDialog key={conflict[0]} entry={conflict[1]} onResolve={(choice) => session.resolve(conflict[0], choice)} />
+      )}
     </div>
   );
 }

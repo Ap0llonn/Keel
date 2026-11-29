@@ -1,18 +1,37 @@
 'use client';
 
-import type { ArchitectureMap, MapNode } from '@slice-planner/core';
+import { useState } from 'react';
+import {
+  planMethodOnExisting, removeComponent, removeMethod, sliceSlug, updateMethod,
+  type ArchitectureMap, type Plan, type PlanningMap, type PlanningNode,
+} from '@slice-planner/core';
 import { displayName } from '../lib/names';
+import { plannedOnExisting } from '../lib/planning';
 import { roleVar } from '../lib/roles';
+import type { PlanOp } from '../lib/usePlanning';
+import { ErrorText, MethodEditor } from './PlanFields';
 
 interface Props {
-  map: ArchitectureMap;
-  node: MapNode;
+  /** The map as shown (plans merged in). */
+  map: PlanningMap;
+  node: PlanningNode;
   onSelect: (id: string) => void;
   onClose: () => void;
+  planning: {
+    /** The analyzed map, which edit ops resolve types against. */
+    map: ArchitectureMap;
+    plans: Plan[];
+    /** Plan that "Plan new method" adds to; null when none is selected. */
+    planSlug: string | null;
+    run: (slug: string, op: PlanOp, opts?: { immediate?: boolean }) => string | null;
+  };
 }
 
-
-export function Inspector({ map, node, onSelect, onClose }: Props) {
+export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
+  const [error, setError] = useState<string | null>(null);
+  const planned = plannedOnExisting(planning.map, planning.plans, node.id);
+  const targetPlan = planning.plans.find((p) => sliceSlug(p.slice) === planning.planSlug) ?? null;
+  const act = (slug: string, op: PlanOp, opts?: { immediate?: boolean }) => setError(planning.run(slug, op, opts));
   const role = map.lanes.find((l) => l.kind === node.lane)?.role ?? 'other';
   const usedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'uses').map((e) => e.from);
   const implementsIds = map.edges.filter((e) => e.from === node.id && e.kind === 'implements').map((e) => e.to);
@@ -44,6 +63,42 @@ export function Inspector({ map, node, onSelect, onClose }: Props) {
         <span>· {node.row}</span>
       </div>
       <div className="sub mono" style={{ marginTop: 6 }}>{node.file}</div>
+      {node.missing && (
+        <p className="warning-note" role="note">
+          ⚠ Missing: this type is no longer in the analyzed code. The plan keeps the reference until you remove it.
+        </p>
+      )}
+
+      <section aria-label="Planned methods">
+        <h4>Planned methods ({planned.reduce((n, x) => n + x.component.methods.length, 0)})</h4>
+        <button
+          type="button" className="btn small" disabled={!targetPlan || node.missing}
+          aria-describedby={!targetPlan ? `plan-hint-${node.id}` : undefined}
+          onClick={() => targetPlan && act(sliceSlug(targetPlan.slice), (p, ctx) => planMethodOnExisting(p, node.id, ctx))}
+        >+ Plan new method{targetPlan ? ` in ${targetPlan.slice}` : ''}</button>
+        {!targetPlan && <p className="hint" id={`plan-hint-${node.id}`}>Select a plan in the header to plan methods here.</p>}
+        <ErrorText message={error} />
+        {planned.map(({ plan, slug, component }) => (
+          <div key={slug} className="planned-group">
+            <div className="planned-head">
+              <span className="tag planned">{plan.slice}</span>
+              <button
+                type="button" className="btn small danger"
+                onClick={() => act(slug, (p, ctx) => removeComponent(p, component.id, ctx), { immediate: true })}
+              >Remove from {plan.slice}</button>
+            </div>
+            {component.methods.length === 0 && <p className="empty">Referenced by the plan, no methods planned</p>}
+            {component.methods.map((m) => (
+              <MethodEditor
+                key={m.id}
+                method={m}
+                onUpdate={(patch) => planning.run(slug, (p, ctx) => updateMethod(p, component.id, m.id, patch, ctx))}
+                onRemove={() => planning.run(slug, (p, ctx) => removeMethod(p, component.id, m.id, ctx))}
+              />
+            ))}
+          </div>
+        ))}
+      </section>
 
       <section>
         <h4>Methods ({node.methods.length})</h4>
