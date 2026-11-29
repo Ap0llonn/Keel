@@ -12,6 +12,7 @@ import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { fetchMap, requestAnalyze } from '../lib/api';
 import { connectTarget, saveIndicator } from '../lib/planning';
+import { planningBlockedReason } from '../lib/profile';
 import { usePlanning } from '../lib/usePlanning';
 import { usePlans } from '../lib/usePlans';
 
@@ -144,7 +145,7 @@ export default function Page() {
           plans: planning.plans,
           planSlug,
           onSelectPlan: (slug) => selectPlan(slug),
-          newSliceBlocked: planning.conventions ? null
+          newSliceBlocked: planning.conventions ? planningBlockedReason(planning.conventions)
             : planning.conventionsError ?? 'No conventions yet: run an analysis first.',
           onNewSlice: () => setNewSliceOpen(true),
           focused: planning.focused,
