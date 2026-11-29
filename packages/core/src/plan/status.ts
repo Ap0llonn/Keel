@@ -90,3 +90,71 @@ export function statusCounts(plan: Plan): Record<PlanStatus, number> {
   }
   return counts;
 }
+
+function stripStatus(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripStatus);
+  if (value === null || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'status' || k === 'activity' || k === 'updatedAt') continue;
+    out[k] = stripStatus(v);
+  }
+  return out;
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => k in b && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** Pick the merged status of one item: theirs when only they changed it; mine wins on a conflict that involves `done`. */
+function pickStatus(mine: PlanStatus, base: PlanStatus | undefined, theirs: PlanStatus | undefined): PlanStatus {
+  if (base === undefined || theirs === undefined || theirs === base) return mine;
+  if (mine === base) return theirs;
+  return mine === 'done' || base === 'done' ? mine : theirs;
+}
+
+const activityKey = (e: ActivityEntry) =>
+  JSON.stringify([e.at, e.by, e.componentId, e.methodId, e.status, e.note]);
+
+/**
+ * Three-way merge of a plan edited by the user (`mine`) with the copy on disk (`theirs`), both derived from `base`.
+ * Returns null when `theirs` changed anything other than statuses and activity, so the caller can report a conflict.
+ */
+export function mergeStatusChanges(mine: Plan, base: Plan, theirs: Plan): Plan | null {
+  if (!deepEqual(stripStatus(base), stripStatus(theirs))) return null;
+  const baseById = new Map(base.components.map((c) => [c.id, c]));
+  const theirsById = new Map(theirs.components.map((c) => [c.id, c]));
+  const components = mine.components.map((c): PlanComponent => {
+    const b = baseById.get(c.id);
+    const t = theirsById.get(c.id);
+    return {
+      ...c,
+      status: pickStatus(c.status, b?.status, t?.status),
+      methods: c.methods.map((m) => ({
+        ...m,
+        status: pickStatus(
+          m.status,
+          b?.methods.find((x) => x.id === m.id)?.status,
+          t?.methods.find((x) => x.id === m.id)?.status,
+        ),
+      })),
+    };
+  });
+  const seen = new Set<string>();
+  const activity = [...mine.activity, ...theirs.activity]
+    .filter((e) => {
+      const key = activityKey(e);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .slice(-ACTIVITY_LIMIT);
+  return { ...mine, components, activity, updatedAt: mine.updatedAt >= theirs.updatedAt ? mine.updatedAt : theirs.updatedAt };
+}
