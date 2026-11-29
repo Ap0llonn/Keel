@@ -6,6 +6,17 @@ public class TypeExtractorTests(CleanApiFixture f)
     private const string Sup = "CleanApi.Application.Supervisors.";
 
     [Fact]
+    public void Facts_ReportCsharpLanguage()
+    {
+        Assert.Equal("csharp", f.Facts.Language);
+        var json = System.Text.Json.JsonSerializer.Serialize(f.Facts, new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        });
+        Assert.Contains("\"language\":\"csharp\"", json);
+    }
+
+    [Fact]
     public void Projects_HaveReferences()
     {
         var api = f.Facts.Projects.Single(p => p.Name == "CleanApi.Api");

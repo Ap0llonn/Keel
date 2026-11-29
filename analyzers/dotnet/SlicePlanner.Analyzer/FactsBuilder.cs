@@ -78,6 +78,7 @@ public static partial class FactsBuilder
 
         return new FactsDocument(
             SchemaVersion: 1,
+            Language: "csharp",
             SolutionPath: Symbols.RelativePath(Path.GetFullPath(solutionPath), repoRoot),
             Projects: projects.Values.ToList(),
             Types: types.Values.OrderBy(t => t.Id, StringComparer.Ordinal).ToList(),

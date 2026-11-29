@@ -46,6 +46,7 @@ public sealed record EndpointFact(
 
 public sealed record FactsDocument(
     int SchemaVersion,
+    string Language,
     string SolutionPath,
     IReadOnlyList<ProjectFact> Projects,
     IReadOnlyList<TypeFact> Types,
