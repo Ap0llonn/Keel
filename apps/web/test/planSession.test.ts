@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import type { Plan, StoredPlan } from '@slice-planner/core';
+import { planReducer, type PlanEntry } from '../lib/planSession';
+
+function plan(slice: string, extra: Partial<Plan> = {}): Plan {
+  return {
+    schemaVersion: 1, slice, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+    components: [], connections: [], ...extra,
+  };
+}
+const stored = (slice: string, hash: string, extra: Partial<Plan> = {}): StoredPlan => ({ plan: plan(slice, extra), hash });
+type State = Record<string, PlanEntry>;
+const loadedState = (): State => planReducer({}, { type: 'loaded', stored: [stored('OrderItem', 'h1')] });
+
+describe('planReducer', () => {
+  it('adds plans from the first poll as saved entries', () => {
+    const s = loadedState();
+    expect(s['order-item']).toMatchObject({ hash: 'h1', savedSlug: 'order-item', status: 'saved', conflict: null });
+  });
+
+  it('refreshes a clean plan when the file changed', () => {
+    const s = planReducer(loadedState(), { type: 'loaded', stored: [stored('OrderItem', 'h2', { updatedAt: 'later' })] });
+    expect(s['order-item']!.hash).toBe('h2');
+    expect(s['order-item']!.plan.updatedAt).toBe('later');
+  });
+
+  it('keeps the same state object when nothing changed', () => {
+    const s = loadedState();
+    expect(planReducer(s, { type: 'loaded', stored: [stored('OrderItem', 'h1')] })).toBe(s);
+  });
+
+  it('ignores the poll for dirty, saving and conflict entries', () => {
+    for (const status of ['dirty', 'saving', 'conflict'] as const) {
+      const base = loadedState();
+      const s: State = { 'order-item': { ...base['order-item']!, status } };
+      const next = planReducer(s, { type: 'loaded', stored: [stored('OrderItem', 'h2')] });
+      expect(next['order-item']).toBe(s['order-item']);
+    }
+  });
+
+  it('drops saved entries whose file disappeared but keeps unsaved ones', () => {
+    let s = planReducer(loadedState(), { type: 'created', plan: plan('Fresh') });
+    s = planReducer(s, { type: 'loaded', stored: [] });
+    expect(Object.keys(s)).toEqual(['fresh']);
+  });
+
+  it('edit marks the entry dirty', () => {
+    const s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'x' }) });
+    expect(s['order-item']).toMatchObject({ status: 'dirty', hash: 'h1', savedSlug: 'order-item' });
+    expect(s['order-item']!.plan.updatedAt).toBe('x');
+  });
+
+  it('rename keeps the entry under the new key with savedSlug = old slug', () => {
+    const s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('Basket') });
+    expect(s['order-item']).toBeUndefined();
+    expect(s['basket']).toMatchObject({ status: 'dirty', hash: 'h1', savedSlug: 'order-item' });
+  });
+
+  it('a poll still listing the old file does not resurrect a renamed plan', () => {
+    let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('Basket') });
+    s = planReducer(s, { type: 'loaded', stored: [stored('OrderItem', 'h1')] });
+    expect(Object.keys(s)).toEqual(['basket']);
+  });
+
+  it('created adds a dirty entry with no hash', () => {
+    const s = planReducer({}, { type: 'created', plan: plan('Basket') });
+    expect(s['basket']).toMatchObject({ hash: null, savedSlug: null, status: 'dirty' });
+  });
+
+  it('saveStarted then saved stores the new hash and slug', () => {
+    let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('Basket') });
+    s = planReducer(s, { type: 'saveStarted', slug: 'basket' });
+    expect(s['basket']!.status).toBe('saving');
+    s = planReducer(s, { type: 'saved', slug: 'basket', stored: stored('Basket', 'h9') });
+    expect(s['basket']).toMatchObject({ status: 'saved', hash: 'h9', savedSlug: 'basket', conflict: null });
+  });
+
+  it('an edit during a save stays dirty and keeps the edited plan', () => {
+    let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'a' }) });
+    s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'b' }) });
+    s = planReducer(s, { type: 'saved', slug: 'order-item', stored: stored('OrderItem', 'h2', { updatedAt: 'a' }) });
+    expect(s['order-item']).toMatchObject({ status: 'dirty', hash: 'h2' });
+    expect(s['order-item']!.plan.updatedAt).toBe('b');
+  });
+
+  it('saveFailed moves a saving entry to error; a later edit makes it dirty again', () => {
+    let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'a' }) });
+    s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    s = planReducer(s, { type: 'saveFailed', slug: 'order-item' });
+    expect(s['order-item']!.status).toBe('error');
+    s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'c' }) });
+    expect(s['order-item']!.status).toBe('dirty');
+  });
+
+  function conflicted(current: StoredPlan | null) {
+    let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'mine' }) });
+    s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    return planReducer(s, { type: 'conflict', slug: 'order-item', current });
+  }
+
+  it('conflict records the server version', () => {
+    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
+    const s = conflicted(cur);
+    expect(s['order-item']).toMatchObject({ status: 'conflict', conflict: cur });
+    expect(s['order-item']!.plan.updatedAt).toBe('mine');
+  });
+
+  it('resolve theirs replaces the plan with the server version and marks it saved', () => {
+    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
+    const s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'theirs' });
+    expect(s['order-item']).toMatchObject({ status: 'saved', hash: 'h2', savedSlug: 'order-item', conflict: null });
+    expect(s['order-item']!.plan.updatedAt).toBe('theirs');
+  });
+
+  it('resolve theirs with a deleted server file drops the entry', () => {
+    const s = planReducer(conflicted(null), { type: 'resolve', slug: 'order-item', choice: 'theirs' });
+    expect(s['order-item']).toBeUndefined();
+  });
+
+  it('resolve mine becomes dirty on top of the server hash and keeps the conflict as a force marker', () => {
+    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
+    const s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
+    expect(s['order-item']).toMatchObject({ status: 'dirty', hash: 'h2', conflict: cur });
+    expect(s['order-item']!.plan.updatedAt).toBe('mine');
+  });
+
+  it('a forced save that still conflicts (rename onto another plan) is an error, not a second conflict', () => {
+    const cur = stored('OrderItem', 'h2');
+    let s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
+    s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    s = planReducer(s, { type: 'conflict', slug: 'order-item', current: cur });
+    expect(s['order-item']).toMatchObject({ status: 'error', conflict: cur });
+    s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'again' }) });
+    expect(s['order-item']!.status).toBe('dirty');
+  });
+
+  it('a successful forced save clears the conflict marker', () => {
+    const cur = stored('OrderItem', 'h2');
+    let s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
+    s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    s = planReducer(s, { type: 'saved', slug: 'order-item', stored: stored('OrderItem', 'h3') });
+    expect(s['order-item']).toMatchObject({ status: 'saved', conflict: null, hash: 'h3' });
+  });
+
+  it('a rename during a save lands the new hash on the renamed entry', () => {
+    let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('Basket') });
+    s = planReducer(s, { type: 'saveStarted', slug: 'basket' });
+    s = planReducer(s, { type: 'edited', slug: 'basket', plan: plan('Cart') });
+    s = planReducer(s, { type: 'saved', slug: 'basket', previousSlug: 'order-item', stored: stored('Basket', 'h5') });
+    expect(s['cart']).toMatchObject({ status: 'dirty', hash: 'h5', savedSlug: 'basket' });
+  });
+
+  it('deleted removes the entry', () => {
+    expect(planReducer(loadedState(), { type: 'deleted', slug: 'order-item' })).toEqual({});
+  });
+});
