@@ -95,6 +95,38 @@ describe('planStore', () => {
     await mkdir(join(dir, 'z'));
   });
 
+  it('rename does not delete an unparseable old file', async () => {
+    const dir = await repo();
+    await mkdir(join(dir, '.planner', 'plans'), { recursive: true });
+    await writeFile(file(dir, 'order'), '{broken');
+    const err = await savePlan(dir, plan('Invoice'), { baseHash: 'whatever', previousSlug: 'order' }).catch((e) => e);
+    expect(err).toBeInstanceOf(PlanConflictError);
+    expect(await readFile(file(dir, 'order'), 'utf8')).toBe('{broken');
+    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual(['order.json']);
+  });
+
+  it('serializes concurrent saves: exactly one wins', async () => {
+    const dir = await repo();
+    const a = await savePlan(dir, plan('Order'), { baseHash: null });
+    const results = await Promise.allSettled([
+      savePlan(dir, plan('Order', 'one'), { baseHash: a.hash }),
+      savePlan(dir, plan('Order', 'two'), { baseHash: a.hash }),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(rejected.reason).toBeInstanceOf(PlanConflictError);
+  });
+
+  it('force never overwrites another plan on rename', async () => {
+    const dir = await repo();
+    const a = await savePlan(dir, plan('Order'), { baseHash: null });
+    const b = await savePlan(dir, plan('Invoice'), { baseHash: null });
+    const err = await savePlan(dir, plan('Invoice', 'z'), { baseHash: a.hash, previousSlug: 'order', force: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(PlanConflictError);
+    expect((await listPlans(dir)).plans.sort((x, y) => x.plan.slice.localeCompare(y.plan.slice)))
+      .toEqual([b, a].sort((x, y) => x.plan.slice.localeCompare(y.plan.slice)));
+  });
+
   it('does not gitignore plans', async () => {
     const dir = await repo();
     await savePlan(dir, plan('Order'), { baseHash: null });
