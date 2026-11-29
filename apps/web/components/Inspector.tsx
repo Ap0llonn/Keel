@@ -74,7 +74,7 @@ export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
         <button
           type="button" className="btn small" disabled={!targetPlan || node.missing}
           aria-describedby={!targetPlan ? `plan-hint-${node.id}` : undefined}
-          onClick={() => targetPlan && act(sliceSlug(targetPlan.slice), (p, ctx) => planMethodOnExisting(p, node.id, ctx))}
+          onClick={() => targetPlan && act(sliceSlug(targetPlan.slice), (p, ctx) => planMethodOnExisting(p, node.id, ctx), { immediate: true })}
         >+ Plan new method{targetPlan ? ` in ${targetPlan.slice}` : ''}</button>
         {!targetPlan && <p className="hint" id={`plan-hint-${node.id}`}>Select a plan in the header to plan methods here.</p>}
         <ErrorText message={error} />

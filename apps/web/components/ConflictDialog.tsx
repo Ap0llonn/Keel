@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
+import { reopenIfPending } from '../lib/dialog';
 import type { PlanEntry } from '../lib/planSession';
 
 interface Props {
@@ -12,16 +13,23 @@ interface Props {
 export function ConflictDialog({ entry, onResolve }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  // Mounted = conflict unresolved: the parent unmounts this once the user picks.
+  const mounted = useRef(false);
   useEffect(() => {
+    mounted.current = true;
     const d = ref.current;
     if (d && !d.open) d.showModal();
-    return () => d?.close();
+    return () => {
+      mounted.current = false;
+      d?.close();
+    };
   }, []);
   const deleted = entry.conflict === null;
   return (
     <dialog
       ref={ref} className="dialog" role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-desc`}
       onCancel={(e) => e.preventDefault() /* a choice is required */}
+      onClose={() => reopenIfPending(ref.current, mounted.current)}
     >
       <h2 id={`${id}-title`}>This plan changed outside the app</h2>
       <p id={`${id}-desc`}>

@@ -94,6 +94,7 @@ export default function Page() {
       return next;
     }, { immediate: true });
     setMapError(err);
+    planning.setPlanSlug(slug);
     if (added) select(plannedNodeId(slug, added));
   };
 
