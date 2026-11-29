@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +79,30 @@ describe.skipIf(!hasDotnet)('slice-planner analyze (CleanApi)', () => {
     await writeFile(result.writtenPath, JSON.stringify(saved));
     const again = await analyze(repo, {});
     expect(comp(again.conventions, 'Supervisor').naming.classPattern).toBe('{Name}Orchestrator');
+  }, 180_000);
+});
+
+describe.skipIf(!hasDotnet)('slice-planner analyze with a repo profile', () => {
+  async function analyzeWithProfile(profile: unknown) {
+    const repo = join(await mkdtemp(join(tmpdir(), 'sp-e2e-')), 'CleanApi');
+    await cp(source, repo, { recursive: true, filter: (s) => !skipDirs.has(s.split('/').pop()!) });
+    await mkdir(join(repo, '.planner', 'profiles'), { recursive: true });
+    await writeFile(join(repo, '.planner', 'profiles', 'csharp.json'), JSON.stringify(profile));
+    return analyze(repo, { now: new Date('2026-11-29T12:00:00Z') });
+  }
+
+  it('applies the repo profile to the conventions', async () => {
+    const r = await analyzeWithProfile({ templates: { file: '{Name}.cs.txt' } });
+    expect(r.conventions.components.length).toBeGreaterThan(0);
+    for (const c of r.conventions.components) expect(c.naming.filePattern.endsWith('.cs.txt')).toBe(true);
+    expect(r.conventions.profile.sources).toEqual(['.planner/profiles/csharp.json']);
+  }, 180_000);
+
+  it('survives a broken profile with a warning', async () => {
+    const r = await analyzeWithProfile({ templates: { fiel: 1 } });
+    for (const c of r.conventions.components) expect(c.naming.filePattern.endsWith('.cs')).toBe(true);
+    expect(r.conventions.profile.warnings).toHaveLength(1);
+    expect(r.conventions.profile.warnings[0]).toContain('.planner/profiles/csharp.json');
   }, 180_000);
 });
 
