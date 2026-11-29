@@ -8,7 +8,7 @@ import { AnalysisController } from '../src/server/analysisController.js';
 import { createAppServer } from '../src/server/httpServer.js';
 
 const map: ArchitectureMap = {
-  schemaVersion: 1, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], lanes: [], rows: [], nodes: [], edges: [],
+  schemaVersion: 2, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], lanes: [], rows: [], nodes: [], edges: [],
 };
 
 describe('createAppServer', () => {
@@ -35,7 +35,7 @@ describe('createAppServer', () => {
   });
 
   it('starts an analysis on POST /api/analyze', async () => {
-    const res = await fetch(`${base}/api/analyze`, { method: 'POST' });
+    const res = await fetch(`${base}/api/analyze`, { method: 'POST', headers: { 'x-slice-planner': '1' } });
     expect(res.status).toBe(202);
     await new Promise((r) => setTimeout(r, 20));
     expect(runs).toBe(1);
@@ -54,7 +54,7 @@ describe('createAppServer', () => {
     const raw = (path: string) =>
       new Promise<string>((resolve) => {
         const sock = net.connect(Number(new URL(base).port), '127.0.0.1', () =>
-          sock.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+          sock.write(`GET ${path} HTTP/1.1\r\nHost: ${new URL(base).host}\r\nConnection: close\r\n\r\n`));
         let data = '';
         sock.on('data', (d) => (data += d));
         sock.on('end', () => resolve(data));
@@ -65,5 +65,56 @@ describe('createAppServer', () => {
 
   it('returns 404 for unknown API routes', async () => {
     expect((await fetch(`${base}/api/nope`)).status).toBe(404);
+  });
+});
+
+describe('createAppServer request guards', () => {
+  let base: string;
+  let port: number;
+  let runs = 0;
+  let close = () => {};
+
+  beforeAll(async () => {
+    const { chmod } = await import('node:fs/promises');
+    const dir = await mkdtemp(join(tmpdir(), 'sp-static-'));
+    await writeFile(join(dir, 'index.html'), '<html>index</html>');
+    await writeFile(join(dir, 'locked.js'), 'secret');
+    await chmod(join(dir, 'locked.js'), 0o000);
+    const controller = new AnalysisController(async () => { runs++; return map; }, map);
+    const s = createAppServer({ controller, staticDir: dir });
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+    port = (s.address() as AddressInfo).port;
+    base = `http://127.0.0.1:${port}`;
+    close = () => s.close();
+  });
+  afterAll(() => close());
+
+  const raw = async (lines: string[]) => {
+    const net = await import('node:net');
+    return new Promise<string>((resolve) => {
+      const sock = net.connect(port, '127.0.0.1', () => sock.write(`${lines.join('\r\n')}\r\nConnection: close\r\n\r\n`));
+      let data = '';
+      sock.on('data', (d) => (data += d));
+      sock.on('end', () => resolve(data));
+      sock.on('error', () => resolve(data));
+    });
+  };
+
+  it('rejects requests for a foreign Host (DNS rebinding)', async () => {
+    expect(await raw(['GET /api/map HTTP/1.1', 'Host: evil.example:4400'])).toMatch(/^HTTP\/1.1 403/);
+    expect(await raw(['GET /api/map HTTP/1.1', `Host: localhost:${port}`])).toMatch(/^HTTP\/1.1 200/);
+  });
+
+  it('only starts an analysis when the app header is present', async () => {
+    const before = runs;
+    expect((await fetch(`${base}/api/analyze`, { method: 'POST' })).status).toBe(403);
+    expect((await fetch(`${base}/api/analyze`, { method: 'POST', headers: { 'x-slice-planner': '1' } })).status).toBe(202);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(before + 1);
+  });
+
+  it('survives a file that cannot be read', async () => {
+    await fetch(`${base}/locked.js`).catch(() => undefined);
+    expect((await fetch(`${base}/api/map`)).status).toBe(200);
   });
 });

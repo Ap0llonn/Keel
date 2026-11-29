@@ -1,8 +1,13 @@
 import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
+
+/** The UI sends this header on state-changing calls. */
+export const APP_HEADER = 'x-slice-planner';
+const ALLOWED_HOSTS = ['127.0.0.1', 'localhost'];
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -51,16 +56,35 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, root: stri
     else if (extname(path) === '') file = join(root, 'index.html'); // client-side route
     else return notFound(res);
   }
-  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
-  createReadStream(file).pipe(res);
+  const stream = createReadStream(file);
+  stream.once('open', () => {
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+    if (req.method === 'HEAD') {
+      stream.destroy();
+      res.end();
+      return;
+    }
+    pipeline(stream, res, () => {});
+  });
+  // Unreadable or vanished file: answer 404 instead of crashing the server.
+  stream.once('error', () => (res.headersSent ? res.destroy() : notFound(res)));
 }
 
 export function createAppServer(o: { controller: AnalysisController; staticDir: string }): Server {
   const root = resolve(o.staticDir);
   return createServer((req, res) => {
+    // DNS rebinding: a foreign site resolving to 127.0.0.1 still sends its own Host.
+    const port = req.socket.localPort;
+    if (!ALLOWED_HOSTS.some((h) => req.headers.host === `${h}:${port}`)) {
+      res.writeHead(403, { 'content-type': TYPES['.txt']! });
+      return res.end('Forbidden host');
+    }
     const url = (req.url ?? '/').split('?')[0]!;
     if (url === '/api/map' && req.method === 'GET') return json(res, 200, o.controller.state());
     if (url === '/api/analyze' && req.method === 'POST') {
+      // A custom header forces a CORS preflight, which this server never approves,
+      // so other web pages cannot trigger analyses.
+      if (req.headers[APP_HEADER] !== '1') return json(res, 403, { error: 'Forbidden' });
       void o.controller.start();
       return json(res, 202, o.controller.state());
     }

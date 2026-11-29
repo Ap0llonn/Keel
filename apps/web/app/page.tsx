@@ -50,6 +50,11 @@ export default function Page() {
   const analyzing = state?.status === 'analyzing';
   const selected = map && selectedId ? map.nodes.find((n) => n.id === selectedId) ?? null : null;
 
+  // A re-analysis can remove the selected type; drop the stale selection so nothing stays dimmed.
+  useEffect(() => {
+    if (map && selectedId && !map.nodes.some((n) => n.id === selectedId)) setSelectedId(null);
+  }, [map, selectedId]);
+
   return (
     <div className="app">
       <Header

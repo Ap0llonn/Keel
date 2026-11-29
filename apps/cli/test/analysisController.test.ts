@@ -3,7 +3,7 @@ import type { ArchitectureMap } from '@slice-planner/core';
 import { AnalysisController } from '../src/server/analysisController.js';
 
 const map = (solutionPath: string): ArchitectureMap => ({
-  schemaVersion: 1, generatedAt: '', solutionPath, diagnostics: [], lanes: [], rows: [], nodes: [], edges: [],
+  schemaVersion: 2, generatedAt: '', solutionPath, diagnostics: [], lanes: [], rows: [], nodes: [], edges: [],
 });
 
 function deferred<T>() {

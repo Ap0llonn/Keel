@@ -28,6 +28,8 @@ export interface RunAnalyzerOptions {
   repoRoot: string;
   analyzerProject?: string;
   dotnetCommand?: string;
+  /** Default 10 minutes: a hung dotnet (NuGet auth prompt, stuck MSBuild node) must not block forever. */
+  timeoutMs?: number;
 }
 
 /** Monorepo-relative default; same depth from src/ and dist/. */
@@ -35,13 +37,14 @@ const defaultAnalyzerProject = fileURLToPath(
   new URL('../../../analyzers/dotnet/SlicePlanner.Analyzer', import.meta.url),
 );
 
-interface ExecResult { code: number; stdout: string; stderr: string; spawnError?: NodeJS.ErrnoException }
+interface ExecResult { code: number; stdout: string; stderr: string; spawnError?: NodeJS.ErrnoException; timedOut?: boolean }
 
 /** Runs in `cwd` so the analyzed repo's global.json never picks the SDK used to build the analyzer. */
-function exec(cmd: string, args: string[], cwd: string): Promise<ExecResult> {
+function exec(cmd: string, args: string[], cwd: string, timeout = 0): Promise<ExecResult> {
   return new Promise((res) => {
-    execFile(cmd, args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const err = error as (NodeJS.ErrnoException & { code?: unknown }) | null;
+    execFile(cmd, args, { cwd, timeout, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const err = error as (NodeJS.ErrnoException & { code?: unknown; killed?: boolean }) | null;
+      if (err?.killed) return res({ code: -1, stdout, stderr, timedOut: true });
       if (err && typeof err.code === 'string') res({ code: -1, stdout, stderr, spawnError: err });
       else res({ code: err ? Number(err.code ?? 1) : 0, stdout, stderr });
     });
@@ -69,7 +72,10 @@ export async function runDotnetAnalyzer(o: RunAnalyzerOptions): Promise<FactsDoc
     const run = await exec(dotnet, [
       'run', '--project', project, '-c', 'Release', '--',
       '--solution', resolve(o.solutionPath), '--repo-root', resolve(o.repoRoot), '--out', out,
-    ], cwd);
+    ], cwd, o.timeoutMs ?? 10 * 60_000);
+    if (run.timedOut) {
+      throw new AnalyzerFailedError(-1, `The analysis timed out after ${Math.round((o.timeoutMs ?? 600_000) / 1000)}s. Is dotnet waiting for input (NuGet credentials)?`);
+    }
     if (run.code !== 0) throw new AnalyzerFailedError(run.code, tail(run));
     return parseFacts(JSON.parse(await readFile(out, 'utf8')));
   } finally {

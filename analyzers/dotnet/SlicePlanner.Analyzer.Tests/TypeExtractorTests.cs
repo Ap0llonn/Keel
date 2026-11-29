@@ -75,6 +75,8 @@ public class TypeExtractorTests(CleanApiFixture f)
         Assert.DoesNotContain("CleanApi.Infrastructure.Repositories.Repository`1", repo.References);
         Assert.DoesNotContain("CleanApi.Application.Abstractions.IUserRepository", repo.References);
         Assert.Contains("CleanApi.Domain.Entities.User", repo.References); // still used in FindAsync
+        // Type arguments inside a base list are still real uses.
+        Assert.Contains("CleanApi.Application.Dtos.UserDto", f.Type("CleanApi.Application.Queries.GetUserQuery").References);
     }
 
     [Fact]

@@ -54,3 +54,17 @@ describe('runDotnetAnalyzer environment', () => {
     await expect(run).rejects.toThrow(/error CS/);
   }, 120_000);
 });
+
+describe('runDotnetAnalyzer timeout', () => {
+  it('fails with a clear message when the analyzer hangs', async () => {
+    const { chmod, mkdtemp, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = await mkdtemp(join(tmpdir(), 'sp-hang-'));
+    const fake = join(dir, 'fake-dotnet');
+    await writeFile(fake, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 10.0.100; exit 0; fi\nsleep 30\n');
+    await chmod(fake, 0o755);
+    const run = runDotnetAnalyzer({ solutionPath: 'x.sln', repoRoot: dir, dotnetCommand: fake, timeoutMs: 500 });
+    await expect(run).rejects.toThrow(/timed out after/);
+  }, 10_000);
+});

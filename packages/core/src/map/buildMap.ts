@@ -7,6 +7,9 @@ import { detectSlices } from '../slices/detectSlices.js';
 
 export const OTHER_ROW = 'Other';
 
+/** Bump whenever map semantics change, so cached maps from older builds are re-analyzed. */
+export const MAP_SCHEMA_VERSION = 2;
+
 export interface MapNode {
   id: string;
   name: string;
@@ -29,7 +32,7 @@ export interface MapEdge {
 }
 
 export interface ArchitectureMap {
-  schemaVersion: 1;
+  schemaVersion: typeof MAP_SCHEMA_VERSION;
   generatedAt: string;
   solutionPath: string;
   diagnostics: string[];
@@ -95,7 +98,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
   if (nodes.some((n) => n.row === OTHER_ROW)) rows.push({ name: OTHER_ROW });
 
   return {
-    schemaVersion: 1,
+    schemaVersion: MAP_SCHEMA_VERSION,
     generatedAt: conventions.generatedAt,
     solutionPath: conventions.solutionPath,
     diagnostics: facts.diagnostics,

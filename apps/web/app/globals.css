@@ -78,8 +78,8 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 /* Diagram nodes */
 .type-node { width: 220px; height: 52px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--node-color); border-radius: 6px; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s; }
 .type-node.interface { border-style: dashed; border-left-style: solid; }
-.type-node.selected { border-color: var(--node-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--node-color) 35%, transparent); }
-.type-node.dimmed { opacity: 0.22; filter: grayscale(0.8); }
+.react-flow__node.is-selected .type-node { border-color: var(--node-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--node-color) 35%, transparent); }
+.react-flow__node.is-dimmed .type-node { opacity: 0.22; filter: grayscale(0.8); }
 .type-node .name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .type-node .meta { color: var(--muted); font-size: 11px; display: flex; gap: 6px; }
 .type-node .stub { color: var(--warn); }

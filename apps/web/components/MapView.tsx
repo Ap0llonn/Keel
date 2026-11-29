@@ -10,15 +10,15 @@ import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, UNASSIGNED } from '../lib/
 import { displayName } from '../lib/names';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
 
-type TypeData = { node: MapNode; role: string; selected: boolean; dimmed: boolean };
+type TypeData = { node: MapNode; role: string };
 type BandData = { name: string; width: number; height: number; alt: boolean };
 type ColumnData = { name: string; role: string };
 
 const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
-  const { node, role, selected, dimmed } = data;
+  const { node, role } = data;
   const stubs = node.methods.filter((m) => m.bodyKind === 'notImplemented').length;
-  const cls = ['type-node', node.typeKind === 'interface' && 'interface', selected && 'selected', dimmed && 'dimmed']
-    .filter(Boolean).join(' ');
+  // Selection/dimming come from the wrapper's className so this stays memoized on clicks.
+  const cls = node.typeKind === 'interface' ? 'type-node interface' : 'type-node';
   return (
     <div className={cls} style={{ ['--node-color' as string]: roleVar(role) }} title={node.id}>
       <Handle type="target" position={Position.Left} />
@@ -61,19 +61,11 @@ interface Props {
 export function MapView({ map, selectedId, onSelect }: Props) {
   const layout = useMemo(() => layoutMap(map), [map]);
 
-  const { nodes, edges } = useMemo(() => {
+  // Built once per map; selection only swaps classNames below, so node data stays referentially stable.
+  const baseNodes = useMemo(() => {
     const roleOf = new Map(map.lanes.map((l) => [l.kind, l.role]));
     const byId = new Map(map.nodes.map((n) => [n.id, n]));
-    const neighbours = new Set<string>();
-    if (selectedId) {
-      neighbours.add(selectedId);
-      for (const e of map.edges) {
-        if (e.from === selectedId) neighbours.add(e.to);
-        if (e.to === selectedId) neighbours.add(e.from);
-      }
-    }
     const width = layout.columns.length * LANE_W;
-
     const background: Node[] = [
       ...layout.rows.map((r, i) => ({
         id: `band:${r.name}`, type: 'band', position: { x: 0, y: r.y },
@@ -86,22 +78,33 @@ export function MapView({ map, selectedId, onSelect }: Props) {
         selectable: false, draggable: false, focusable: false, zIndex: -1,
       })),
     ];
-
     const typeNodes: Node[] = layout.nodes.map((p) => {
       const node = byId.get(p.id)!;
       return {
         id: p.id, type: 'type', position: { x: p.x, y: p.y },
-        data: {
-          node,
-          role: node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other',
-          selected: p.id === selectedId,
-          dimmed: selectedId !== null && !neighbours.has(p.id),
-        },
+        data: { node, role: node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other' },
         width: NODE_W, height: NODE_H, draggable: false,
       };
     });
+    return [...background, ...typeNodes];
+  }, [map, layout]);
 
-    const flowEdges: Edge[] = map.edges.map((e) => {
+  const { nodes, edges } = useMemo(() => {
+    const neighbours = new Set<string>();
+    if (selectedId) {
+      neighbours.add(selectedId);
+      for (const e of map.edges) {
+        if (e.from === selectedId) neighbours.add(e.to);
+        if (e.to === selectedId) neighbours.add(e.from);
+      }
+    }
+    const nodes = selectedId === null ? baseNodes : baseNodes.map((n) =>
+      n.type !== 'type' ? n
+      : n.id === selectedId ? { ...n, className: 'is-selected' }
+      : neighbours.has(n.id) ? n
+      : { ...n, className: 'is-dimmed' });
+
+    const edges: Edge[] = map.edges.map((e) => {
       const active = selectedId !== null && (e.from === selectedId || e.to === selectedId);
       return {
         id: `${e.from}>${e.to}>${e.kind}`,
@@ -117,9 +120,8 @@ export function MapView({ map, selectedId, onSelect }: Props) {
         },
       };
     });
-
-    return { nodes: [...background, ...typeNodes], edges: flowEdges };
-  }, [map, layout, selectedId]);
+    return { nodes, edges };
+  }, [map, baseNodes, selectedId]);
 
   return (
     <ReactFlow

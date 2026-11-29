@@ -11,7 +11,7 @@ function node(p: Partial<MapNode> & { id: string }): MapNode {
 
 function mapOf(nodes: MapNode[], rows = ['Product', 'User', 'Other']): ArchitectureMap {
   return {
-    schemaVersion: 1, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [],
+    schemaVersion: 2, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [],
     lanes: [
       { kind: 'Controller', role: 'entry', depth: 0 },
       { kind: 'Supervisor', role: 'orchestration', depth: 1 },
