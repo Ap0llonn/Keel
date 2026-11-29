@@ -8,8 +8,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@slice-planner/adapters": "0.1.0",
     "@slice-planner/core": "0.1.0",
-    "commander": "^12.1.0"
+    "commander": "^12.1.0",
+    "zod": "^4.6.7"
   }
 }

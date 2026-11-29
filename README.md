@@ -47,6 +47,33 @@ Plan a new vertical slice on the map, in the repo's own naming. Nothing touches 
 
 Every change is autosaved shortly after you make it; the header shows **Saving… / Saved / Save failed**. If a plan file changes on disk while you have unsaved edits (hand edit, `git pull`), a dialog lets you **Load the file version** or **Keep my version**. Plan files the app cannot read are listed under the warnings.
 
+## Use with an AI agent
+
+`slice-planner mcp [repoPath]` runs an MCP server over stdio for one repo, so an agent (Claude Code first) can read the saved plans and report its progress. It reads the cached `.planner/conventions.json` and `.planner/map.json` (run `analyze` or the web app once first), writes only `.planner/plans/*.json`, and works whether or not the web app is running. The package is not published to npm, so point the agent at the built CLI. In Claude Code, from your repo:
+
+```bash
+claude mcp add slice-planner -- node <path-to-repo>/apps/cli/dist/index.js mcp
+```
+
+Or commit a project `.mcp.json` at the root of your repo:
+
+```json
+{
+  "mcpServers": {
+    "slice-planner": {
+      "command": "node",
+      "args": ["<path-to-repo>/apps/cli/dist/index.js", "mcp"]
+    }
+  }
+}
+```
+
+`<path-to-repo>` is this Slice Planner checkout. The agent starts the server in your repo's folder (pass the path after `mcp` to serve another one).
+
+Tools: `list_plans`, `get_plan(slug)` (JSON: target files, conventions, registration lines, methods), `get_brief(slug)` (the same as markdown instructions) and `update_status(slug, component, method?, status, note?)`. The agent may set `planned`, `in_progress` and `implemented`; only you mark items `done`, in the inspector. Progress shows on the map as it arrives.
+
+To start, type the prompt `/mcp__slice-planner__implement_plan order` (the plan's slug) in Claude Code: it hands the agent the brief for that plan.
+
 ## Layout
 
 | Path | What |

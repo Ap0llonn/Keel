@@ -1,0 +1,209 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parsePlan, serializePlan } from '@slice-planner/core';
+import { createMcpServer, runMcp } from '../src/mcp/server.js';
+import { makeRepo } from './mcpFixture.js';
+
+const cli = new URL('../dist/index.js', import.meta.url).pathname;
+
+async function connect(root: string) {
+  const server = createMcpServer(root);
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+  return client;
+}
+
+type TextResult = { content: { type: string; text: string }[]; isError?: boolean };
+async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
+  const r = (await client.callTool({ name, arguments: args })) as TextResult;
+  expect(r.content).toHaveLength(1);
+  expect(r.content[0]!.type).toBe('text');
+  return { text: r.content[0]!.text, isError: r.isError === true };
+}
+
+describe('slice-planner MCP server', () => {
+  let client: Client | null = null;
+  afterEach(async () => {
+    await client?.close();
+    client = null;
+    vi.restoreAllMocks();
+  });
+
+  it('lists the four tools and the implement_plan prompt', async () => {
+    client = await connect((await makeRepo()).root);
+    const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+    expect(tools).toEqual(['get_brief', 'get_plan', 'list_plans', 'update_status']);
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(['implement_plan']);
+  });
+
+  it('list_plans returns slugs with counts, and invalid files under errors', async () => {
+    const { root } = await makeRepo();
+    await writeFile(join(root, '.planner', 'plans', 'broken.json'), '{ nope');
+    client = await connect(root);
+    const r = await call(client, 'list_plans');
+    expect(r.isError).toBe(false);
+    const body = JSON.parse(r.text);
+    expect(body.plans).toHaveLength(1);
+    expect(body.plans[0]).toMatchObject({ slug: 'order', slice: 'Order' });
+    expect(body.plans[0].counts.planned).toBeGreaterThan(0);
+    expect(typeof body.plans[0].updatedAt).toBe('string');
+    expect(body.errors).toEqual([{ file: 'broken.json', message: expect.any(String) }]);
+    expect(r.text).toBe(JSON.stringify(body, null, 2));
+  });
+
+  it('get_plan returns the details with the supervisor target file', async () => {
+    client = await connect((await makeRepo()).root);
+    const r = await call(client, 'get_plan', { slug: 'order' });
+    expect(r.isError).toBe(false);
+    const d = JSON.parse(r.text);
+    const sup = d.components.find((c: { name: string }) => c.name === 'OrderSupervisor');
+    expect(sup.targets.file).toMatch(/OrderSupervisor\.cs$/);
+  });
+
+  it('get_plan flags target files that already exist on disk', async () => {
+    const { root } = await makeRepo();
+    client = await connect(root);
+    const first = JSON.parse((await call(client, 'get_plan', { slug: 'order' })).text);
+    const file = first.components.find((c: { name: string }) => c.name === 'OrderSupervisor').targets.file as string;
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(join(root, file, '..'), { recursive: true });
+    await writeFile(join(root, file), '// partial');
+    const d = JSON.parse((await call(client, 'get_plan', { slug: 'order' })).text);
+    expect(d.components.find((c: { name: string }) => c.name === 'OrderSupervisor').targets.exists).toBe(true);
+  });
+
+  it('get_brief and the implement_plan prompt return the same brief', async () => {
+    client = await connect((await makeRepo()).root);
+    const r = await call(client, 'get_brief', { slug: 'order' });
+    expect(r.isError).toBe(false);
+    expect(r.text).toMatch(/^## (Warnings|Goal)\n/);
+    expect(r.text).toContain('## Goal');
+    const p = await client.getPrompt({ name: 'implement_plan', arguments: { slug: 'order' } });
+    expect(p.messages).toEqual([{ role: 'user', content: { type: 'text', text: r.text } }]);
+  });
+
+  it('implement_plan rejects an unknown slug', async () => {
+    client = await connect((await makeRepo()).root);
+    await expect(client.getPrompt({ name: 'implement_plan', arguments: { slug: 'nope' } })).rejects.toThrow(/nope/);
+  });
+
+  it('update_status writes the status and an agent activity entry, and returns the counts', async () => {
+    const { root } = await makeRepo();
+    client = await connect(root);
+    const r = await call(client, 'update_status', {
+      slug: 'order', component: 'OrderSupervisor', method: 'GetAsync', status: 'implemented', note: 'done compiling',
+    });
+    expect(r.isError).toBe(false);
+    const saved = parsePlan(JSON.parse(await readFile(join(root, '.planner', 'plans', 'order.json'), 'utf8')));
+    const sup = saved.components.find((c) => c.name === 'OrderSupervisor')!;
+    const get = sup.methods.find((m) => m.name === 'GetAsync')!;
+    expect(get.status).toBe('implemented');
+    expect(saved.activity).toHaveLength(1);
+    expect(saved.activity[0]).toMatchObject({
+      by: 'agent', componentId: sup.id, methodId: get.id, status: 'implemented', note: 'done compiling',
+    });
+    const body = JSON.parse(r.text);
+    expect(body).toMatchObject({ slug: 'order', componentId: sup.id, methodId: get.id, status: 'implemented' });
+    expect(body.counts.implemented).toBe(1);
+  });
+
+  it('returns errors as isError results, never as exceptions', async () => {
+    const { root, plan } = await makeRepo();
+    client = await connect(root);
+    const done = await call(client, 'update_status', { slug: 'order', component: 'OrderSupervisor', status: 'done' });
+    expect(done).toMatchObject({ isError: true });
+    expect(done.text).toMatch(/done/);
+
+    for (const slug of ['nope', '../x']) {
+      for (const tool of ['get_plan', 'get_brief']) {
+        const r = await call(client, tool, { slug });
+        expect(r.isError).toBe(true);
+        expect(r.text).toContain(slug);
+        expect(r.text).toMatch(slug === 'nope' ? /^No plan "nope"\. Known plans: order\./ : /^Invalid plan slug/);
+      }
+      expect((await call(client, 'update_status', { slug, component: 'OrderSupervisor', status: 'planned' })).isError).toBe(true);
+    }
+
+    // Two methods with the same name on one component make the name ambiguous.
+    const sup = plan.components.find((c) => c.name === 'OrderSupervisor')!;
+    const dup = { ...sup.methods[0]!, id: 'mdup' };
+    const ambiguous = { ...plan, components: plan.components.map((c) => (c.id === sup.id ? { ...c, methods: [...c.methods, dup] } : c)) };
+    await writeFile(join(root, '.planner', 'plans', 'order.json'), serializePlan(ambiguous));
+    const r = await call(client, 'update_status', { slug: 'order', component: 'OrderSupervisor', method: dup.name, status: 'in_progress' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('mdup');
+    expect(r.text).toContain(sup.methods[0]!.id);
+
+    await writeFile(join(root, '.planner', 'plans', 'order.json'), '{ nope');
+    const invalid = await call(client, 'get_plan', { slug: 'order' });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.text).toMatch(/^The plan file order\.json is invalid/);
+  });
+
+  it('tells the agent to run analyze when conventions.json is missing', async () => {
+    client = await connect((await makeRepo({ conventions: false })).root);
+    for (const [tool, args] of [
+      ['get_plan', { slug: 'order' }],
+      ['get_brief', { slug: 'order' }],
+      ['update_status', { slug: 'order', component: 'OrderSupervisor', status: 'in_progress' }],
+    ] as const) {
+      const r = await call(client, tool, args);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain('slice-planner analyze');
+    }
+  });
+
+  it('still answers without a map, with a warning', async () => {
+    client = await connect((await makeRepo({ map: false })).root);
+    expect((await call(client, 'get_plan', { slug: 'order' })).isError).toBe(false);
+    expect((await call(client, 'get_brief', { slug: 'order' })).isError).toBe(false);
+  });
+
+  it('writes nothing to stdout while handling calls', async () => {
+    const { root } = await makeRepo();
+    client = await connect(root);
+    const spy = vi.spyOn(process.stdout, 'write');
+    await call(client, 'list_plans');
+    await call(client, 'get_plan', { slug: 'order' });
+    await call(client, 'get_brief', { slug: 'order' });
+    await call(client, 'update_status', { slug: 'order', component: 'OrderSupervisor', status: 'in_progress' });
+    await call(client, 'get_plan', { slug: '../x' });
+    await client.getPrompt({ name: 'implement_plan', arguments: { slug: 'order' } });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('refuses to start on a folder without .planner/', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-empty-'));
+    await expect(runMcp(dir)).rejects.toThrow(dir);
+    await rm(dir, { recursive: true });
+  });
+
+  it.skipIf(!existsSync(cli))('answers every request over stdio before exiting when stdin ends (built CLI)', async () => {
+    const { root } = await makeRepo();
+    const lines = [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_brief', arguments: { slug: 'order' } } },
+    ];
+    const child = spawn(process.execPath, [cli, 'mcp', root], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (err += d));
+    child.stdin.end(lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const code = await new Promise<number | null>((r) => child.on('close', r));
+    expect(code).toBe(0);
+    expect(err).toBe('');
+    const replies = out.trim().split('\n').map((l) => JSON.parse(l));
+    expect(replies.map((r) => r.id)).toEqual([1, 2, 3]);
+    expect(replies[2].result.content[0].text).toContain('## Goal');
+  });
+});
