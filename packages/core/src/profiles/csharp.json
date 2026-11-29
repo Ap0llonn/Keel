@@ -1,0 +1,23 @@
+{
+  "language": "csharp",
+  "displayName": "C#",
+  "naming": {
+    "wordStyle": "pascal",
+    "identifier": "^[A-Za-z_][A-Za-z0-9_]*$"
+  },
+  "templates": {
+    "file": "{Name}.cs",
+    "interface": "I{Name}",
+    "async": { "wrapper": "Task<{T}>", "voidWrapper": "Task", "suffix": "Async" },
+    "list": "IReadOnlyList<{T}>",
+    "optional": "{T}?",
+    "void": "void",
+    "idParam": { "name": "id", "type": "int" },
+    "defaultProperties": [{ "name": "Id", "type": "int" }, { "name": "Name", "type": "string" }],
+    "registration": { "withInterface": "Add{Lifetime}<{Interface}, {Class}>()", "classOnly": "Add{Lifetime}<{Class}>()" }
+  },
+  "detection": {
+    "entryAttributes": ["ApiController"],
+    "classEndpointKinds": ["controller"]
+  }
+}

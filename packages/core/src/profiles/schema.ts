@@ -1,0 +1,88 @@
+import { z } from 'zod';
+import data from './csharp.json' with { type: 'json' };
+
+const identifierRegex = z.string().refine(
+  (s) => {
+    try {
+      new RegExp(s);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { message: 'must be a valid regular expression' },
+);
+
+const AsyncShape = z.strictObject({ wrapper: z.string(), voidWrapper: z.string(), suffix: z.string() });
+const Property = z.strictObject({ name: z.string(), type: z.string() });
+const IdParam = z.strictObject({ name: z.string(), type: z.string() });
+const Registration = z.strictObject({ withInterface: z.string(), classOnly: z.string() });
+
+export const ProfileSchema = z.strictObject({
+  language: z.string().min(1),
+  displayName: z.string().min(1),
+  naming: z.strictObject({
+    wordStyle: z.enum(['pascal', 'camel', 'snake']),
+    identifier: identifierRegex,
+  }),
+  templates: z.strictObject({
+    file: z.string(),
+    interface: z.string().nullable(),
+    async: AsyncShape.nullable(),
+    list: z.string(),
+    optional: z.string(),
+    void: z.string(),
+    idParam: IdParam,
+    defaultProperties: z.array(Property),
+    registration: Registration,
+  }),
+  detection: z.strictObject({
+    entryAttributes: z.array(z.string()),
+    classEndpointKinds: z.array(z.string()),
+  }),
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+
+/** Deep-partial form of ProfileSchema for override files; strict at every level. */
+export const ProfileOverrideSchema = z.strictObject({
+  language: z.string().min(1).optional(),
+  displayName: z.string().min(1).optional(),
+  naming: z
+    .strictObject({
+      wordStyle: z.enum(['pascal', 'camel', 'snake']).optional(),
+      identifier: identifierRegex.optional(),
+    })
+    .optional(),
+  templates: z
+    .strictObject({
+      file: z.string().optional(),
+      interface: z.string().nullable().optional(),
+      async: AsyncShape.partial().nullable().optional(),
+      list: z.string().optional(),
+      optional: z.string().optional(),
+      void: z.string().optional(),
+      idParam: IdParam.partial().optional(),
+      defaultProperties: z.array(Property).optional(),
+      registration: Registration.partial().optional(),
+    })
+    .optional(),
+  detection: z
+    .strictObject({
+      entryAttributes: z.array(z.string()).optional(),
+      classEndpointKinds: z.array(z.string()).optional(),
+    })
+    .optional(),
+});
+export type ProfileOverride = z.infer<typeof ProfileOverrideSchema>;
+
+export const CSHARP_PROFILE: Profile = ProfileSchema.parse(data);
+
+const BUILTIN: Record<string, Profile> = { csharp: CSHARP_PROFILE };
+
+export function builtinProfile(language: string): Profile | null {
+  return Object.hasOwn(BUILTIN, language) ? BUILTIN[language]! : null;
+}
+
+export function isLanguageId(s: string): boolean {
+  return /^[a-z0-9-]+$/.test(s);
+}

@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { CSHARP_PROFILE, isLanguageId, resolveProfile } from '../src/index.js';
+
+const P = '.planner/profiles/csharp.json';
+
+describe('resolveProfile', () => {
+  it('returns the built-in profile with no layers', () => {
+    expect(resolveProfile('csharp', [])).toEqual({ value: CSHARP_PROFILE, sources: [], warnings: [] });
+    expect(CSHARP_PROFILE.templates.interface).toBe('I{Name}');
+    expect(CSHARP_PROFILE.templates.file).toBe('{Name}.cs');
+    expect(CSHARP_PROFILE.templates.async).toEqual({ wrapper: 'Task<{T}>', voidWrapper: 'Task', suffix: 'Async' });
+  });
+
+  it('deep-merges a partial async override', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: { templates: { async: { suffix: '' } } } }]);
+    expect(r.value?.templates.async).toEqual({ wrapper: 'Task<{T}>', voidWrapper: 'Task', suffix: '' });
+    expect(r.sources).toEqual([P]);
+  });
+
+  it('lets explicit null replace', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: { templates: { interface: null } } }]);
+    expect(r.value?.templates.interface).toBeNull();
+  });
+
+  it('replaces arrays', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: { detection: { entryAttributes: ['Controller'] } } }]);
+    expect(r.value?.detection.entryAttributes).toEqual(['Controller']);
+  });
+
+  it('skips a layer with an unknown key and warns', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: { templates: { fiel: 'x' } } }]);
+    expect(r.value).toEqual(CSHARP_PROFILE);
+    expect(r.sources).toEqual([]);
+    expect(r.warnings[0]).toContain(P);
+    expect(r.warnings[0]).toContain('templates');
+  });
+
+  it('warns on a parse error and keeps the built-in', () => {
+    const r = resolveProfile('csharp', [{ path: 'p.json', error: 'Unexpected token' }]);
+    expect(r.warnings.some((w) => w.includes('p.json: Unexpected token'))).toBe(true);
+    expect(r.value).toEqual(CSHARP_PROFILE);
+  });
+
+  it('skips a layer for another language', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: { language: 'kotlin' } }]);
+    expect(r.warnings.some((w) => w.includes('"kotlin"'))).toBe(true);
+    expect(r.sources).toEqual([]);
+    expect(r.value).toEqual(CSHARP_PROFILE);
+  });
+
+  it('returns null for an unknown language', () => {
+    const r = resolveProfile('kotlin', []);
+    expect(r.value).toBeNull();
+    expect(r.warnings.join('\n')).toContain('No profile for "kotlin"');
+    expect(r.warnings.join('\n')).toContain('.planner/profiles/kotlin.json');
+  });
+
+  it('returns null for an incomplete new language, listing missing fields', () => {
+    const r = resolveProfile('kotlin', [{ path: 'k.json', json: { templates: { file: '{Name}.kt' } } }]);
+    expect(r.value).toBeNull();
+    expect(r.warnings.join('\n')).toContain('naming');
+  });
+
+  it('accepts a complete new language', () => {
+    const json = { ...structuredClone(CSHARP_PROFILE), language: 'kotlin' } as any;
+    json.templates.file = '{Name}.kt';
+    const r = resolveProfile('kotlin', [{ path: 'k.json', json }]);
+    expect(r.value?.templates.file).toBe('{Name}.kt');
+  });
+
+  it('rejects an identifier regex that does not compile', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: { naming: { identifier: '(' } } }]);
+    expect(r.value).toEqual(CSHARP_PROFILE);
+    expect(r.warnings[0]).toContain(P);
+  });
+});
+
+describe('isLanguageId', () => {
+  it('validates ids', () => {
+    expect(isLanguageId('csharp')).toBe(true);
+    for (const s of ['../x', 'CSharp', 'c#']) expect(isLanguageId(s)).toBe(false);
+  });
+});
