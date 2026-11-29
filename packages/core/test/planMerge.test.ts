@@ -233,4 +233,34 @@ describe('mergePlansIntoMap', () => {
     const three = mergePlansIntoMap(map, [withMethods([done, present, pending])], conventions);
     expect(three.nodes.find((n) => n.id === REPO)!.plannedMethodCount).toBe(1);
   });
+
+  it('does not redraw a planned edge a real dependency on the implemented interface already draws', () => {
+    const { conventions, plan } = fixture();
+    const iface = 'CleanApi.Application.Supervisors.IOrderSupervisor';
+    const map = setup([
+      { ...orderTypes.OrdersController!, constructorDependencies: [iface] },
+      makeType({
+        name: 'IOrderSupervisor', id: iface, kind: 'interface', namespace: 'CleanApi.Application.Supervisors',
+        project: 'CleanApi.Application', file: 'src/CleanApi.Application/Supervisors/IOrderSupervisor.cs',
+      }),
+      { ...orderTypes.OrderSupervisor!, interfaces: [iface] },
+    ]).map;
+    const ctrl = 'CleanApi.Api.Controllers.OrdersController';
+    expect(map.edges).toContainEqual({ from: ctrl, to: iface, kind: 'uses' });
+    expect(map.edges).toContainEqual({ from: SUPERVISOR, to: iface, kind: 'implements' });
+    const pm = mergePlansIntoMap(map, [plan], conventions);
+    const between = pm.edges.filter((e) => e.from === ctrl && (e.to === iface || e.to === SUPERVISOR));
+    expect(between).toEqual([{ from: ctrl, to: iface, kind: 'uses' }]);
+  });
+
+  it('keeps the row of a plan with only existing components', () => {
+    const { map, conventions, plan } = fixture();
+    const onlyExisting: Plan = {
+      ...plan, slice: 'Audit', components: plan.components.filter((c) => c.origin === 'existing'), connections: [],
+    };
+    expect(onlyExisting.components.length).toBeGreaterThan(0);
+    const pm = mergePlansIntoMap(map, [onlyExisting], conventions);
+    expect(pm.plannedRows).toEqual([{ name: 'Audit', slug: 'audit' }]);
+    expect(pm.rows.map((r) => r.name)).toContain('Audit');
+  });
 });

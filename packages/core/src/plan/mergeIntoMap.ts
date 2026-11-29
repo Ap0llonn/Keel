@@ -76,7 +76,15 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
   for (const n of map.nodes) if (n.typeKind !== 'interface' && !byName.has(n.name)) byName.set(n.name, n);
   /** Unordered pairs already joined by a real edge, so a planned edge between them is not drawn twice. */
   const pair = (a: string, b: string) => (a < b ? `${a}\n${b}` : `${b}\n${a}`);
-  const joined = new Set(map.edges.map((e) => pair(e.from, e.to)));
+  const joinedPairs = new Set(map.edges.map((e) => pair(e.from, e.to)));
+  /** The interfaces each class implements: a real edge to the interface already joins its class. */
+  const interfacesOf = new Map<string, string[]>();
+  for (const e of map.edges) if (e.kind === 'implements') interfacesOf.set(e.from, [...(interfacesOf.get(e.from) ?? []), e.to]);
+  const joined = (a: string, b: string) => {
+    const as = [a, ...(interfacesOf.get(a) ?? [])];
+    const bs = [b, ...(interfacesOf.get(b) ?? [])];
+    return as.some((x) => bs.some((y) => joinedPairs.has(pair(x, y))));
+  };
 
   const ensureExisting = (id: string, row: string) => {
     let acc = onExisting.get(id);
@@ -90,6 +98,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
   for (const plan of sorted) {
     const slug = sliceSlug(plan.slice);
     const endpoint = new Map<string, string>();
+    let folded = 0;
     let unfolded = 0;
     const planMethods = (id: string, methods: PlannedMethod[]) => {
       const acc = ensureExisting(id, plan.slice);
@@ -105,6 +114,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
         if (real && !onExisting.get(real.id)?.folded) {
           endpoint.set(c.id, real.id);
           planMethods(real.id, c.methods).folded = { slug, componentId: c.id, status: c.status };
+          folded++;
           continue;
         }
         unfolded++;
@@ -121,8 +131,8 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
         planMethods(c.name, c.methods);
       }
     }
-    // A plan keeps its row while it has an unfolded component, or no component yet.
-    const fullyFolded = plan.components.length > 0 && unfolded === 0;
+    // A plan keeps its row unless it folded at least one `new` component and has none left unfolded.
+    const fullyFolded = folded > 0 && unfolded === 0;
     if (!fullyFolded) plannedRows.push({ name: plan.slice, slug });
     if (!rowNames.has(plan.slice)) {
       rowNames.add(plan.slice);
@@ -131,7 +141,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
     for (const k of plan.connections) {
       const from = endpoint.get(k.from) ?? (ensureExisting(k.from, plan.slice), k.from);
       const to = endpoint.get(k.to) ?? (ensureExisting(k.to, plan.slice), k.to);
-      if (from === to || joined.has(pair(from, to))) continue;
+      if (from === to || joined(from, to)) continue;
       edges.push({ from, to, kind: 'planned', payload: k.payload, slug });
     }
   }
