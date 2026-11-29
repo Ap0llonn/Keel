@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import {
+  PlanValidationError, isIdentifier, parsePlan, serializePlan, sliceSlug, type Plan,
+} from '../src/index.js';
+
+const validPlan = (): Plan => ({
+  schemaVersion: 1,
+  slice: 'Order',
+  createdAt: '2026-11-29T12:00:00Z',
+  updatedAt: '2026-11-29T12:00:00Z',
+  components: [
+    {
+      id: 'c1', origin: 'new', kind: 'Supervisor', name: 'OrderSupervisor', stem: 'Order',
+      methods: [{
+        id: 'm1', name: 'Place', params: [{ name: 'order', type: 'Order' }],
+        returnType: 'Task', note: '', status: 'planned',
+      }],
+      properties: [], status: 'planned',
+    },
+    {
+      id: 'c2', origin: 'existing', kind: 'Repository', name: 'Shop.OrderRepository', stem: null,
+      methods: [], properties: [], status: 'planned',
+    },
+  ],
+  connections: [{ id: 'k1', from: 'c1', to: 'c2', payload: null }],
+});
+
+const problemsOf = (doc: unknown): string[] => {
+  try {
+    parsePlan(doc);
+  } catch (e) {
+    expect(e).toBeInstanceOf(PlanValidationError);
+    return (e as PlanValidationError).problems;
+  }
+  throw new Error('expected parsePlan to throw');
+};
+
+describe('parsePlan', () => {
+  it('accepts a valid plan', () => {
+    expect(parsePlan(validPlan())).toEqual(validPlan());
+  });
+
+  it('rejects a wrong schemaVersion', () => {
+    expect(problemsOf({ ...validPlan(), schemaVersion: 2 }).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('rejects a non-identifier name on a new component', () => {
+    const plan = validPlan();
+    plan.components[0]!.name = 'Order Supervisor';
+    expect(problemsOf(plan).join('\n')).toContain('Order Supervisor');
+  });
+
+  it('rejects empty connection endpoints', () => {
+    const plan = validPlan();
+    plan.connections[0] = { id: 'k1', from: '', to: '', payload: null };
+    expect(problemsOf(plan).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('rejects duplicate component ids', () => {
+    const plan = validPlan();
+    plan.components[1]!.id = 'c1';
+    expect(problemsOf(plan).join('\n')).toMatch(/duplicate/i);
+  });
+
+  it('reports every problem', () => {
+    const plan = { ...validPlan(), schemaVersion: 3 };
+    plan.components[0]!.name = 'Not Valid';
+    expect(problemsOf(plan).length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('sliceSlug / isIdentifier', () => {
+  it('kebab-cases slice names', () => {
+    expect(sliceSlug('OrderItem')).toBe('order-item');
+    expect(sliceSlug('Order')).toBe('order');
+    expect(sliceSlug('HTTPLog')).toBe('http-log');
+  });
+
+  it('checks identifiers', () => {
+    expect(isIdentifier('OrderSupervisor')).toBe(true);
+    expect(isIdentifier('_x1')).toBe(true);
+    expect(isIdentifier('Order Supervisor')).toBe(false);
+    expect(isIdentifier('1Order')).toBe(false);
+    expect(isIdentifier('')).toBe(false);
+  });
+});
+
+describe('serializePlan', () => {
+  it('ends with a newline and round-trips', () => {
+    const text = serializePlan(validPlan());
+    expect(text.endsWith('\n')).toBe(true);
+    expect(text).toContain('\n  "schemaVersion": 1');
+    expect(parsePlan(JSON.parse(text))).toEqual(validPlan());
+  });
+});

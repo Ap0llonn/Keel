@@ -1,0 +1,104 @@
+import { z } from 'zod';
+
+export const PLAN_SCHEMA_VERSION = 1;
+
+export interface NamedType { name: string; type: string }
+export interface PlannedMethod {
+  id: string; name: string; params: NamedType[]; returnType: string; note: string; status: 'planned';
+}
+export interface PlanComponent {
+  id: string; origin: 'new' | 'existing'; kind: string;
+  /** For an `existing` component this is the map node id. */
+  name: string;
+  /** Null for existing components. */
+  stem: string | null;
+  methods: PlannedMethod[]; properties: NamedType[]; status: 'planned';
+}
+export interface PlanConnection { id: string; from: string; to: string; payload: string | null }
+export interface Plan {
+  schemaVersion: 1; slice: string; createdAt: string; updatedAt: string;
+  components: PlanComponent[]; connections: PlanConnection[];
+}
+/** A plan as loaded by an adapter; `hash` is the sha256 hex of the plan file bytes. */
+export interface StoredPlan { plan: Plan; hash: string }
+
+export class PlanValidationError extends Error {
+  constructor(public readonly problems: string[]) {
+    super(`Invalid plan:\n  ${problems.join('\n  ')}`);
+    this.name = 'PlanValidationError';
+  }
+}
+
+export function isIdentifier(s: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
+}
+
+/** 'OrderItem' -> 'order-item', 'HTTPLog' -> 'http-log'. */
+export function sliceSlug(slice: string): string {
+  return slice
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .toLowerCase();
+}
+
+const NamedTypeSchema = z.object({ name: z.string(), type: z.string() }).strict();
+
+const PlannedMethodSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  params: z.array(NamedTypeSchema),
+  returnType: z.string(),
+  note: z.string(),
+  status: z.literal('planned'),
+}).strict();
+
+const PlanComponentSchema = z.object({
+  id: z.string().min(1),
+  origin: z.enum(['new', 'existing']),
+  kind: z.string(),
+  name: z.string().min(1),
+  stem: z.string().nullable(),
+  methods: z.array(PlannedMethodSchema),
+  properties: z.array(NamedTypeSchema),
+  status: z.literal('planned'),
+}).strict().superRefine((c, ctx) => {
+  if (c.origin === 'new' && !isIdentifier(c.name)) {
+    ctx.addIssue({ code: 'custom', path: ['name'], message: `"${c.name}" is not a valid identifier` });
+  }
+});
+
+const PlanConnectionSchema = z.object({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+  payload: z.string().nullable(),
+}).strict();
+
+const PlanSchema = z.object({
+  schemaVersion: z.literal(PLAN_SCHEMA_VERSION),
+  slice: z.string().min(1),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  components: z.array(PlanComponentSchema),
+  connections: z.array(PlanConnectionSchema),
+}).strict().superRefine((p, ctx) => {
+  const seen = new Set<string>();
+  p.components.forEach((c, i) => {
+    if (seen.has(c.id)) {
+      ctx.addIssue({ code: 'custom', path: ['components', i, 'id'], message: `duplicate component id "${c.id}"` });
+    }
+    seen.add(c.id);
+  });
+});
+
+export function parsePlan(json: unknown): Plan {
+  const result = PlanSchema.safeParse(json);
+  if (!result.success) {
+    throw new PlanValidationError(result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+  }
+  return result.data;
+}
+
+export function serializePlan(plan: Plan): string {
+  return `${JSON.stringify(plan, null, 2)}\n`;
+}
