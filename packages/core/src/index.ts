@@ -4,3 +4,6 @@ export * from './graph/buildGraph.js';
 export * from './clustering/cluster.js';
 export * from './layers/orderLayers.js';
 export * from './slices/detectSlices.js';
+export * from './conventions/schema.js';
+export * from './conventions/infer.js';
+export * from './conventions/merge.js';
