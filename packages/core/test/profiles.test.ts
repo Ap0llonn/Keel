@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CSHARP_PROFILE, isLanguageId, resolveProfile } from '../src/index.js';
+import { CSHARP_PROFILE, formatSignature, isLanguageId, resolveProfile } from '../src/index.js';
 
 const P = '.planner/profiles/csharp.json';
 
@@ -92,5 +92,22 @@ describe('isLanguageId', () => {
   it('validates ids', () => {
     expect(isLanguageId('csharp')).toBe(true);
     for (const s of ['../x', 'CSharp', 'c#']) expect(isLanguageId(s)).toBe(false);
+  });
+});
+
+describe('formatSignature', () => {
+  const m = { name: 'GetAsync', params: [{ name: 'id', type: 'int' }], returnType: 'Task<OrderDto?>' };
+
+  it('formats with the default order', () => {
+    expect(CSHARP_PROFILE.templates.methodSignature).toBeUndefined();
+    expect(formatSignature(m, CSHARP_PROFILE)).toBe('Task<OrderDto?> GetAsync(int id)');
+    expect(formatSignature({ ...m, params: [...m.params, { name: 'ct', type: 'CancellationToken' }] }, CSHARP_PROFILE))
+      .toBe('Task<OrderDto?> GetAsync(int id, CancellationToken ct)');
+  });
+
+  it('honours a param template override', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: { templates: { param: '{Name}: {Type}' } } }]);
+    expect(r.value?.templates.param).toBe('{Name}: {Type}');
+    expect(formatSignature(m, r.value!)).toBe('Task<OrderDto?> GetAsync(id: int)');
   });
 });

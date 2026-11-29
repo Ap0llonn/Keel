@@ -35,6 +35,10 @@ export const ProfileSchema = z.strictObject({
     idParam: IdParam,
     defaultProperties: z.array(Property),
     registration: Registration,
+    /** Optional; `{ReturnType} {Name}({Params})` when absent. */
+    methodSignature: z.string().optional(),
+    /** Optional; `{Type} {Name}` when absent. */
+    param: z.string().optional(),
   }),
   detection: z.strictObject({
     entryAttributes: z.array(z.string()),
@@ -64,6 +68,8 @@ export const ProfileOverrideSchema = z.strictObject({
       idParam: IdParam.partial().optional(),
       defaultProperties: z.array(Property).optional(),
       registration: Registration.partial().optional(),
+      methodSignature: z.string().optional(),
+      param: z.string().optional(),
     })
     .optional(),
   detection: z
@@ -85,4 +91,16 @@ export function builtinProfile(language: string): Profile | null {
 
 export function isLanguageId(s: string): boolean {
   return /^[a-z0-9-]+$/.test(s);
+}
+
+/** One method as `{ReturnType} {Name}({Params})`, in the profile's own order when it sets `methodSignature` / `param`. */
+export function formatSignature(
+  m: { name: string; params: { name: string; type: string }[]; returnType: string },
+  profile: Profile,
+): string {
+  const paramTemplate = profile.templates.param ?? '{Type} {Name}';
+  const template = profile.templates.methodSignature ?? '{ReturnType} {Name}({Params})';
+  const fillIn = (t: string, v: Record<string, string>) => t.replace(/\{(\w+)\}/g, (all, k: string) => v[k] ?? all);
+  const params = m.params.map((p) => fillIn(paramTemplate, { Name: p.name, Type: p.type })).join(', ');
+  return fillIn(template, { ReturnType: m.returnType, Name: m.name, Params: params });
 }
