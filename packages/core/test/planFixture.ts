@@ -1,4 +1,6 @@
-import { buildArchitectureMap, inferConventions, type MethodFact, type TypeFact } from '../src/index.js';
+import {
+  CSHARP_PROFILE, buildArchitectureMap, inferConventions, type Conventions, type MethodFact, type Profile, type TypeFact,
+} from '../src/index.js';
 import { chainFacts } from './fixtures.js';
 
 export const now = new Date('2026-11-29T12:00:00Z');
@@ -40,3 +42,20 @@ export function setup(extraTypes: TypeFact[] = []) {
   return { map: buildArchitectureMap(facts, conventions), conventions };
 }
 
+
+/** A TypeScript-flavoured profile: Promise wrapping with no method suffix, `T[]` lists, `$` identifiers. */
+export const tsProfile: Profile = {
+  ...CSHARP_PROFILE,
+  naming: { ...CSHARP_PROFILE.naming, identifier: '^[A-Za-z_$][A-Za-z0-9_$]*$' },
+  templates: {
+    ...CSHARP_PROFILE.templates,
+    file: '{Name}.ts',
+    async: { wrapper: 'Promise<{T}>', voidWrapper: 'Promise<void>', suffix: '' },
+    list: '{T}[]',
+    optional: '{T} | null',
+    idParam: { name: 'id', type: 'string' },
+  },
+};
+
+export const withProfile = (conventions: Conventions, profile: Profile): Conventions =>
+  ({ ...conventions, profile: { value: profile, sources: [], warnings: [] } });

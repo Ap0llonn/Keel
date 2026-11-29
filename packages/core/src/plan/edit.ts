@@ -2,6 +2,7 @@ import type { Conventions } from '../conventions/schema.js';
 import type { ArchitectureMap } from '../map/buildMap.js';
 import { PlanEditError } from './errors.js';
 import { assertSliceNameAvailable } from './sliceName.js';
+import { profileOf } from '../profiles/profileOf.js';
 import { isIdentifier, type NamedType, type Plan, type PlanComponent, type PlanConnection, type PlannedMethod } from './schema.js';
 import { applyPattern, substituteStem } from './words.js';
 
@@ -29,18 +30,18 @@ function requireComponent(plan: Plan, id: string): PlanComponent {
   return c;
 }
 
-function requireIdentifier(name: string, what: string): void {
-  if (!isIdentifier(name)) throw new PlanEditError(`"${name}" is not a valid ${what}; use letters, digits and underscores, not starting with a digit.`);
+function requireIdentifier(name: string, what: string, ctx: EditContext): void {
+  if (!isIdentifier(name, profileOf(ctx.conventions))) throw new PlanEditError(`"${name}" is not a valid ${what}; use letters, digits and underscores, not starting with a digit.`);
 }
 
 function mapComponent(plan: Plan, id: string, f: (c: PlanComponent) => PlanComponent): PlanComponent[] {
   return plan.components.map((c) => (c.id === id ? f(c) : c));
 }
 
-function checkNamedTypes(items: NamedType[], what: string): void {
+function checkNamedTypes(items: NamedType[], what: string, ctx: EditContext): void {
   const seen = new Set<string>();
   for (const it of items) {
-    requireIdentifier(it.name, `${what} name`);
+    requireIdentifier(it.name, `${what} name`, ctx);
     if (!it.type.trim()) throw new PlanEditError(`The ${what} "${it.name}" needs a type.`);
     if (seen.has(it.name)) throw new PlanEditError(`There are two ${what}s named "${it.name}".`);
     seen.add(it.name);
@@ -54,7 +55,7 @@ export function canonicalTypeId(map: ArchitectureMap, nodeId: string): string {
 }
 
 export function renameSlice(plan: Plan, slice: string, ctx: EditContext): Plan {
-  assertSliceNameAvailable(slice, ctx.map, ctx.otherPlans);
+  assertSliceNameAvailable(slice, ctx.map, ctx.otherPlans, profileOf(ctx.conventions));
   const old = plan.slice;
   const rewrite = (n: NamedType): NamedType => ({ ...n, type: substituteStem(n.type, old, slice) });
   const components = plan.components.map((c): PlanComponent => {
@@ -107,7 +108,7 @@ export function removeComponent(plan: Plan, componentId: string, ctx: EditContex
 export function renameComponent(plan: Plan, componentId: string, name: string, ctx: EditContext): Plan {
   const target = requireComponent(plan, componentId);
   if (target.origin !== 'new') throw new PlanEditError('An existing component cannot be renamed.');
-  requireIdentifier(name, 'component name');
+  requireIdentifier(name, 'component name', ctx);
   if (plan.components.some((c) => c.id !== componentId && c.name === name)) {
     throw new PlanEditError(`A component named "${name}" already exists in this plan.`);
   }
@@ -139,8 +140,8 @@ export function updateMethod(
   patch: Partial<Omit<PlannedMethod, 'id' | 'status'>>, ctx: EditContext,
 ): Plan {
   requireMethod(requireComponent(plan, componentId), methodId);
-  if (patch.name !== undefined) requireIdentifier(patch.name, 'method name');
-  if (patch.params !== undefined) checkNamedTypes(patch.params, 'parameter');
+  if (patch.name !== undefined) requireIdentifier(patch.name, 'method name', ctx);
+  if (patch.params !== undefined) checkNamedTypes(patch.params, 'parameter', ctx);
   if (patch.returnType !== undefined && !patch.returnType.trim()) {
     throw new PlanEditError('A method needs a return type; use "void" for none.');
   }
@@ -160,7 +161,7 @@ export function removeMethod(plan: Plan, componentId: string, methodId: string, 
 
 export function setProperties(plan: Plan, componentId: string, properties: NamedType[], ctx: EditContext): Plan {
   requireComponent(plan, componentId);
-  checkNamedTypes(properties, 'property');
+  checkNamedTypes(properties, 'property', ctx);
   return touch(plan, ctx, { components: mapComponent(plan, componentId, (c) => ({ ...c, properties })) });
 }
 

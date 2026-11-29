@@ -1,6 +1,8 @@
 import type { ArchitectureMap } from '../map/buildMap.js';
 import { OTHER_ROW } from '../map/buildMap.js';
 import type { Conventions } from '../conventions/schema.js';
+import { profileOf } from '../profiles/profileOf.js';
+import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 import type { NamedType } from './schema.js';
 
 export type CrudOp = 'get' | 'list' | 'create' | 'update' | 'delete';
@@ -15,8 +17,9 @@ const CREATE = /^(Create|Add|Insert|Post)$/;
 const UPDATE = /^(Update|Edit|Put|Patch)$/;
 const DELETE = /^(Delete|Remove)$/;
 
-export function classifyOperation(methodName: string, paramCount: number): CrudOp | null {
-  const name = methodName.replace(/Async$/, '');
+export function classifyOperation(methodName: string, paramCount: number, profile: Profile = CSHARP_PROFILE): CrudOp | null {
+  const suffix = profile.templates.async?.suffix ?? '';
+  const name = suffix !== '' && methodName.endsWith(suffix) ? methodName.slice(0, -suffix.length) : methodName;
   if (LIST.test(name)) return 'list';
   if (GET.test(name)) return paramCount === 1 ? 'get' : paramCount === 0 ? 'list' : null;
   if (CREATE.test(name)) return 'create';
@@ -26,13 +29,14 @@ export function classifyOperation(methodName: string, paramCount: number): CrudO
 }
 
 /** Per kind and op, the most frequent existing method name (ties alphabetical) with its first signature. */
-export function inferOperationNaming(map: ArchitectureMap, _conventions: Conventions): OperationNaming {
+export function inferOperationNaming(map: ArchitectureMap, conventions: Conventions): OperationNaming {
+  const profile = profileOf(conventions);
   type Sig = OperationSignature & { sourceStem: string };
   const tally = new Map<string, Map<string, { count: number; sig: Sig }>>();
   for (const node of map.nodes) {
     if (!node.kind || node.row === OTHER_ROW) continue;
     for (const method of node.methods) {
-      const op = classifyOperation(method.name, method.parameters.length);
+      const op = classifyOperation(method.name, method.parameters.length, profile);
       if (!op) continue;
       const key = `${node.kind}\0${op}`;
       const names = tally.get(key) ?? new Map();

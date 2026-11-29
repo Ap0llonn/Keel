@@ -4,6 +4,8 @@ import {
   parsePlan, pluralize, substituteStem, type MethodFact, type Plan, type TypeFact,
 } from '../src/index.js';
 import { chainFacts } from './fixtures.js';
+import { tsProfile, withProfile } from './planFixture.js';
+import { CSHARP_PROFILE, classifyOperation } from '../src/index.js';
 
 const now = new Date('2026-11-29T12:00:00Z');
 
@@ -138,5 +140,64 @@ describe('createSlicePlan', () => {
     const { map, conventions } = setup();
     const plan = createSlicePlan({ slice: 'Order', ops: ['get'], now }, map, { ...conventions, sliceTemplate: null }, []);
     expect(plan.components).toEqual([]);
+  });
+});
+
+describe('createSlicePlan with a language profile', () => {
+  const sigOf = (p: Plan, comp: string) =>
+    p.components.find((c) => c.name === comp)!.methods.map((m) => ({ n: m.name, p: m.params, r: m.returnType }));
+  const withNodes = (map: ReturnType<typeof setup>['map'], f: (n: ReturnType<typeof setup>['map']['nodes'][number]) => ReturnType<typeof setup>['map']['nodes'][number] | null) =>
+    ({ ...map, nodes: map.nodes.map(f).filter((n): n is NonNullable<typeof n> => n !== null) });
+  const noMethods = (map: ReturnType<typeof setup>['map'], kind: string) =>
+    withNodes(map, (n) => (n.kind === kind ? { ...n, methods: [] } : n));
+
+  it('uses the profile templates for fallback signatures', () => {
+    const { map, conventions } = setup();
+    const conv = withProfile({
+      ...conventions,
+      components: conventions.components.map((c) => (c.kind === 'Supervisor' ? { ...c, shape: { ...c.shape, asyncMethods: true } } : c)),
+    }, tsProfile);
+    const plan = createSlicePlan({ slice: 'Order', ops: ['get', 'list', 'update'], now }, noMethods(map, 'Supervisor'), conv, []);
+    expect(sigOf(plan, 'OrderSupervisor')).toEqual([
+      { n: 'Get', p: [{ name: 'id', type: 'string' }], r: 'Promise<OrderDto | null>' },
+      { n: 'List', p: [], r: 'Promise<OrderDto[]>' },
+      { n: 'Update', p: [{ name: 'id', type: 'string' }, { name: 'dto', type: 'OrderDto' }], r: 'Promise<void>' },
+    ]);
+  });
+
+  it('decides async from isAsync when the suffix is empty', () => {
+    const { map, conventions } = setup();
+    const conv = withProfile(conventions, tsProfile);
+    const mark = (isAsync: boolean) => withNodes(map, (n) =>
+      (n.kind === 'Supervisor' ? { ...n, methods: n.methods.map((m) => ({ ...m, isAsync })) } : n));
+    const asyncPlan = createSlicePlan({ slice: 'Order', ops: ['update'], now }, mark(true), conv, []);
+    expect(sigOf(asyncPlan, 'OrderSupervisor')[0]!.r).toBe('Promise<void>');
+    const syncPlan = createSlicePlan({ slice: 'Order', ops: ['update'], now }, mark(false), conv, []);
+    expect(sigOf(syncPlan, 'OrderSupervisor')[0]!.r).toBe('void');
+  });
+
+  it('drops async wrapping when the profile has no async', () => {
+    const { map, conventions } = setup();
+    const conv = withProfile(conventions, { ...tsProfile, templates: { ...tsProfile.templates, async: null } });
+    const plan = createSlicePlan({ slice: 'Order', ops: ['get', 'update'], now }, noMethods(map, 'Supervisor'), conv, []);
+    expect(sigOf(plan, 'OrderSupervisor').map((m) => [m.n, m.r])).toEqual([['Get', 'OrderDto | null'], ['Update', 'void']]);
+  });
+
+  it('uses the profile default properties when no model exists', () => {
+    const { map, conventions } = setup();
+    const conv = withProfile(conventions, {
+      ...tsProfile, templates: { ...tsProfile.templates, defaultProperties: [{ name: 'id', type: 'string' }] },
+    });
+    const modelKinds = conv.layers.filter((l) => l.role === 'model').map((l) => l.kind);
+    const plan = createSlicePlan({ slice: 'Order', ops: [], now }, withNodes(map, (n) => (modelKinds.includes(n.kind ?? '') ? null : n)), conv, []);
+    const model = plan.components.find((c) => modelKinds.includes(c.kind))!;
+    expect(model.properties).toEqual([{ name: 'id', type: 'string' }]);
+  });
+
+  it('classifies operations by the profile suffix', () => {
+    expect(classifyOperation('GetAsync', 1, tsProfile)).toBeNull();
+    expect(classifyOperation('Get', 1, tsProfile)).toBe('get');
+    expect(classifyOperation('GetAsync', 1, CSHARP_PROFILE)).toBe('get');
+    expect(classifyOperation('GetAsync', 1)).toBe('get');
   });
 });

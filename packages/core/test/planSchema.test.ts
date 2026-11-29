@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { tsProfile } from './planFixture.js';
 import {
-  PlanValidationError, isIdentifier, parsePlan, serializePlan, sliceSlug, type Plan,
+  CSHARP_PROFILE, checkPlanIdentifiers, PlanValidationError, isIdentifier, parsePlan, serializePlan, sliceSlug, type Plan,
 } from '../src/index.js';
 
 const validPlan = (): Plan => ({
@@ -88,7 +89,7 @@ describe('parsePlan', () => {
     param.components[0]!.methods[0]!.params[0]!.name = 'the order';
     expect(problemsOf(param).join('\n')).toContain('params.0.name');
     const prop = validPlan();
-    prop.components[0]!.properties = [{ name: '1st', type: 'int' }];
+    prop.components[0]!.properties = [{ name: '1 st', type: 'int' }];
     expect(problemsOf(prop).join('\n')).toContain('properties.0.name');
   });
 
@@ -159,5 +160,30 @@ describe('serializePlan', () => {
     expect(text.endsWith('\n')).toBe(true);
     expect(text).toContain('\n  "schemaVersion": 1');
     expect(parsePlan(JSON.parse(text))).toEqual(validPlan());
+  });
+});
+
+describe('loose plan schema and checkPlanIdentifiers', () => {
+  const named = (name: string): Plan => {
+    const plan = validPlan();
+    plan.components[0]!.name = name;
+    return plan;
+  };
+
+  it('loads plans with language-specific names but still rejects empty and spaced ones', () => {
+    expect(parsePlan(named('$Order')).components[0]!.name).toBe('$Order');
+    expect(problemsOf(named('')).length).toBeGreaterThanOrEqual(1);
+    expect(problemsOf(named('Order Supervisor')).join('\n')).toContain('Order Supervisor');
+  });
+
+  it('checks every name against the profile', () => {
+    expect(checkPlanIdentifiers(named('$Order'), CSHARP_PROFILE)).toEqual(['component name "$Order" is not a valid identifier']);
+    expect(checkPlanIdentifiers(named('$Order'), tsProfile)).toEqual([]);
+    const plan = validPlan();
+    plan.components[0]!.methods[0]!.params[0]!.name = '1st';
+    plan.components[0]!.properties = [{ name: 'a-b', type: 'int' }];
+    expect(checkPlanIdentifiers(plan, CSHARP_PROFILE)).toEqual([
+      'parameter name "1st" is not a valid identifier', 'property name "a-b" is not a valid identifier',
+    ]);
   });
 });

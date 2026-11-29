@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSlicePlan, deriveTargets, planMethodOnExisting, renameComponent } from '../src/index.js';
-import { now, setup } from './planFixture.js';
+import { now, setup, tsProfile, withProfile } from './planFixture.js';
 
 describe('deriveTargets', () => {
   const { map, conventions } = setup();
@@ -68,5 +68,25 @@ describe('deriveTargets with plural patterns', () => {
   it('fills {Name} in the interface with the stem', () => {
     const conv = withInterface('I{Name}Service');
     expect(deriveTargets(component(conv), conv)!.interfaceName).toBe('IOrderService');
+  });
+});
+
+describe('deriveTargets with a language profile', () => {
+  const { map, conventions } = setup();
+  const plan = createSlicePlan({ slice: 'Order', ops: [], now }, map, conventions, []);
+  const sup = plan.components.find((c) => c.name === 'OrderSupervisor')!;
+
+  it('uses the profile file template', () => {
+    const t = deriveTargets(sup, withProfile(conventions, tsProfile))!;
+    expect(t.file).toBe('src/CleanApi.Application/Supervisors/OrderSupervisor.ts');
+    expect(t.interfaceFile).toBe('src/CleanApi.Application/Supervisors/IOrderSupervisor.ts');
+  });
+
+  it('uses the profile interface template when the name no longer matches', () => {
+    const conv = withProfile(conventions, { ...tsProfile, templates: { ...tsProfile.templates, interface: '{Name}Port' } });
+    const renamed = renameComponent(plan, sup.id, 'OrderService', { map, conventions: conv, otherPlans: [], now });
+    const t = deriveTargets(renamed.components.find((c) => c.name === 'OrderService')!, conv)!;
+    expect(t.interfaceName).toBe('OrderServicePort');
+    expect(t.interfaceFile).toBe('src/CleanApi.Application/Supervisors/OrderServicePort.ts');
   });
 });

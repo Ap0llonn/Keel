@@ -1,4 +1,5 @@
 import type { Conventions } from '../conventions/schema.js';
+import { profileOf } from '../profiles/profileOf.js';
 import type { PlanComponent } from './schema.js';
 import { applyPattern, pluralize } from './words.js';
 
@@ -26,7 +27,9 @@ export function deriveTargets(component: PlanComponent, conventions: Conventions
   if (component.origin !== 'new') return null;
   const convention = conventions.components.find((c) => c.kind === component.kind);
   if (!convention) return null;
+  const profile = profileOf(conventions);
   const stem = component.stem ?? component.name;
+  const fileOf = (name: string) => profile.templates.file.split('{Name}').join(name);
   const fill = (pattern: string) => applyPattern(pattern, stem);
 
   const className = component.name;
@@ -35,7 +38,9 @@ export function deriveTargets(component: PlanComponent, conventions: Conventions
   if (interfacePattern) {
     const recovered = recoverStem(className, classPattern);
     if (recovered === null) {
-      interfaceName = `I${className}`;
+      interfaceName = profile.templates.interface === null
+        ? null
+        : profile.templates.interface.split('{Name}').join(className);
     } else {
       // Fill from the recovered text, so a renamed class and its interface stay in agreement.
       let singular = recovered.text;
@@ -52,8 +57,8 @@ export function deriveTargets(component: PlanComponent, conventions: Conventions
   return {
     className,
     interfaceName,
-    file: join(fill(placement.folderPattern), `${className}.cs`),
-    interfaceFile: interfaceName ? join(fill(ifacePlacement.folderPattern), `${interfaceName}.cs`) : null,
+    file: join(fill(placement.folderPattern), fileOf(className)),
+    interfaceFile: interfaceName ? join(fill(ifacePlacement.folderPattern), fileOf(interfaceName)) : null,
     namespace: fill(placement.namespacePattern),
   };
 }

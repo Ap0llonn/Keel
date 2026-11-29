@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 
 export const PLAN_SCHEMA_VERSION = 1;
 
@@ -29,8 +30,9 @@ export class PlanValidationError extends Error {
   }
 }
 
-export function isIdentifier(s: string): boolean {
-  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
+/** Whether `s` is a valid identifier in the profile's language. */
+export function isIdentifier(s: string, profile: Profile = CSHARP_PROFILE): boolean {
+  return new RegExp(profile.naming.identifier).test(s);
 }
 
 /** 'OrderItem' -> 'order-item', 'HTTPLog' -> 'http-log'. */
@@ -44,7 +46,9 @@ export function sliceSlug(slice: string): string {
     .toLowerCase();
 }
 
-const IdentifierSchema = z.string().refine(isIdentifier, { message: 'must be a valid identifier' });
+/** Shape only: plan files load for any language; `checkPlanIdentifiers` applies the language's rule. */
+const looseName = (s: string) => s.length > 0 && !/\s/.test(s);
+const IdentifierSchema = z.string().min(1).regex(/^\S+$/, { message: 'must be a non-empty name without whitespace' });
 
 const NamedTypeSchema = z.object({ name: IdentifierSchema, type: z.string().min(1) }).strict();
 
@@ -67,7 +71,7 @@ const PlanComponentSchema = z.object({
   properties: z.array(NamedTypeSchema),
   status: z.literal('planned'),
 }).strict().superRefine((c, ctx) => {
-  if (c.origin === 'new' && !isIdentifier(c.name)) {
+  if (c.origin === 'new' && !looseName(c.name)) {
     ctx.addIssue({ code: 'custom', path: ['name'], message: `"${c.name}" is not a valid identifier` });
   }
 });

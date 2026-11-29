@@ -1,4 +1,5 @@
 import type { Conventions } from '../conventions/schema.js';
+import { profileOf } from '../profiles/profileOf.js';
 import type { ArchitectureMap } from '../map/buildMap.js';
 import { inferOperationNaming, type CrudOp, type OperationSignature } from './operations.js';
 import { PLAN_SCHEMA_VERSION, type NamedType, type Plan, type PlanComponent } from './schema.js';
@@ -12,6 +13,7 @@ const OP_VERB: Record<CrudOp, string> = {
 const tokens = (text: string): string[] => text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
 
 const className = applyPattern;
+const fillT = (template: string, t: string) => template.split('{T}').join(t);
 
 export function createSlicePlan(
   input: { slice: string; ops: CrudOp[]; now: Date },
@@ -20,7 +22,8 @@ export function createSlicePlan(
   existingPlans: Plan[],
 ): Plan {
   const { slice, ops } = input;
-  assertSliceNameAvailable(slice, map, existingPlans);
+  const profile = profileOf(conventions);
+  assertSliceNameAvailable(slice, map, existingPlans, profile);
 
   const iso = input.now.toISOString();
   const plan: Plan = {
@@ -59,10 +62,13 @@ export function createSlicePlan(
 
   function fallback(kind: string, op: CrudOp): OperationSignature {
     const existing = map.nodes.filter((n) => n.kind === kind).flatMap((n) => n.methods);
-    const isAsync = existing.length > 0
-      ? existing.filter((x) => x.name.endsWith('Async')).length * 2 > existing.length
-      : conventionOf(kind)?.shape.asyncMethods ?? false;
-    const name = `${OP_VERB[op]}${isAsync ? 'Async' : ''}`;
+    const asyncShape = profile.templates.async;
+    const majority = (n: number) => n * 2 > existing.length;
+    const isAsync = asyncShape === null ? false
+      : existing.length === 0 ? conventionOf(kind)?.shape.asyncMethods ?? false
+        : asyncShape.suffix !== '' ? majority(existing.filter((x) => x.name.endsWith(asyncShape.suffix)).length)
+          : majority(existing.filter((x) => x.isAsync).length);
+    const name = `${OP_VERB[op]}${isAsync && asyncShape ? asyncShape.suffix : ''}`;
 
     const returnTypes = existing.map((x) => x.returnType);
     const sameReturn = returnTypes.length > 0 && returnTypes.every((r) => r === returnTypes[0])
@@ -70,17 +76,20 @@ export function createSlicePlan(
 
     const modelKind = modelKindFor(kind, returnTypes);
     const model = modelKind ? className(patternOf(modelKind), slice) : slice;
-    const idParam: NamedType = { name: 'id', type: 'int' };
+    const idParam: NamedType = { ...profile.templates.idParam };
     const bodyParam: NamedType = { name: patternOf(modelKind ?? '') === '{Name}' ? 'entity' : 'dto', type: model };
-    const spec: Record<CrudOp, { params: NamedType[]; ret: string }> = {
-      get: { params: [idParam], ret: `${model}?` },
-      list: { params: [], ret: `IReadOnlyList<${model}>` },
+    const { templates } = profile;
+    const spec: Record<CrudOp, { params: NamedType[]; ret: string | null }> = {
+      get: { params: [idParam], ret: fillT(templates.optional, model) },
+      list: { params: [], ret: fillT(templates.list, model) },
       create: { params: [bodyParam], ret: model },
-      update: { params: [idParam, bodyParam], ret: 'void' },
-      delete: { params: [idParam], ret: 'void' },
+      update: { params: [idParam, bodyParam], ret: null },
+      delete: { params: [idParam], ret: null },
     };
     const { params, ret } = spec[op];
-    const wrapped = isAsync ? (ret === 'void' ? 'Task' : `Task<${ret}>`) : ret;
+    const wrapped = ret === null
+      ? (isAsync && asyncShape ? asyncShape.voidWrapper : templates.void)
+      : isAsync && asyncShape ? fillT(asyncShape.wrapper, ret) : ret;
     return { name, params, returnType: sameReturn ? returnTypes[0]! : wrapped };
   }
 
@@ -102,7 +111,7 @@ export function createSlicePlan(
       const source = map.nodes.filter((n) => n.kind === step.kind).sort((a, b) => a.name.localeCompare(b.name))[0];
       properties = source
         ? source.properties.map((p) => ({ name: p.name, type: substituteStem(p.type, source.row, slice) }))
-        : [{ name: 'Id', type: 'int' }, { name: 'Name', type: 'string' }];
+        : profile.templates.defaultProperties.map((p) => ({ ...p }));
     }
     return {
       id: `c${++seq.c}`, origin: 'new', kind: step.kind, name: className(patternOf(step.kind), slice),

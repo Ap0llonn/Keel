@@ -16,6 +16,7 @@ export * from './plan/words.js';
 export * from './plan/operations.js';
 export * from './plan/createSlicePlan.js';
 export * from './plan/sliceName.js';
+export * from './plan/checkIdentifiers.js';
 export * from './plan/edit.js';
 export * from './plan/targets.js';
 export * from './plan/mergeIntoMap.js';

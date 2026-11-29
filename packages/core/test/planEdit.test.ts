@@ -4,7 +4,7 @@ import {
   planMethodOnExisting, removeComponent, removeMethod, renameComponent, renameSlice, setConnectionPayload, setProperties, updateMethod,
   type EditContext, type Plan,
 } from '../src/index.js';
-import { now, setup } from './planFixture.js';
+import { now, setup, tsProfile, withProfile } from './planFixture.js';
 
 const later = new Date('2026-11-30T08:00:00Z');
 
@@ -185,5 +185,16 @@ describe('plan edits', () => {
     addComponent(plan, 'Supervisor', ctx);
     addMethod(plan, plan.components[1]!.id, ctx);
     expect(plan).toEqual(copy);
+  });
+});
+
+describe('plan edits with a language profile', () => {
+  it('checks identifiers against the profile', () => {
+    const { map, conventions, plan } = fixture();
+    const sup = byName(plan, 'OrderSupervisor');
+    const ts = { map, conventions: withProfile(conventions, tsProfile), otherPlans: [], now: later };
+    expect(byName(renameComponent(plan, sup.id, '$Order', ts), '$Order').id).toBe(sup.id);
+    const cs = { map, conventions, otherPlans: [], now: later };
+    expect(() => renameComponent(plan, sup.id, '$Order', cs)).toThrow(PlanEditError);
   });
 });
