@@ -42,6 +42,33 @@ async function readStored(repoRoot: string, slug: string): Promise<StoredPlan | 
   return parseStored(`${slug}.json`, bytes);
 }
 
+/** The stored plan, or null when there is no such file; throws the parse message when the file is invalid. */
+export async function readPlan(repoRoot: string, slug: string): Promise<StoredPlan | null> {
+  return readStored(repoRoot, assertSlug(slug));
+}
+
+/**
+ * Read, apply `fn`, save with the hash just read; a concurrent write (PlanConflictError) re-reads and retries,
+ * up to `retries` times after the first attempt. `fn` runs outside the slug lock, so it may be slow or re-entrant.
+ */
+export async function updatePlan(
+  repoRoot: string,
+  slug: string,
+  fn: (plan: Plan) => Plan,
+  o: { retries?: number } = {},
+): Promise<StoredPlan> {
+  const retries = o.retries ?? 3;
+  for (let attempt = 0; ; attempt++) {
+    const current = await readPlan(repoRoot, slug);
+    if (!current) throw new Error(`No plan "${slug}".`);
+    try {
+      return await savePlan(repoRoot, fn(current.plan), { baseHash: current.hash });
+    } catch (e) {
+      if (!(e instanceof PlanConflictError) || attempt >= retries) throw e;
+    }
+  }
+}
+
 /** Every `.planner/plans/*.json`; files that fail to parse or are misnamed are reported, never thrown. */
 export async function listPlans(repoRoot: string) {
   const plans: StoredPlan[] = [];

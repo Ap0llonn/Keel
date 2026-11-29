@@ -1,10 +1,11 @@
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Plan } from '@slice-planner/core';
-import { PlanConflictError, deletePlan, listPlans, savePlan } from '../src/index.js';
+import { serializePlan, type Plan } from '@slice-planner/core';
+import { PlanConflictError, deletePlan, listPlans, readPlan, savePlan, updatePlan } from '../src/index.js';
 
 const plan = (slice: string, updatedAt = '2026-11-29T00:00:00.000Z'): Plan => ({
   schemaVersion: 1, slice, createdAt: '2026-11-29T00:00:00.000Z', updatedAt, components: [], connections: [], activity: [],
@@ -155,5 +156,59 @@ describe('planStore', () => {
     const dir = await repo();
     await savePlan(dir, plan('Order'), { baseHash: null });
     await expect(readFile(join(dir, '.planner', '.gitignore'), 'utf8')).rejects.toThrow();
+  });
+  describe('updatePlan', () => {
+    it('applies fn, saves, and returns the new hash', async () => {
+      const dir = await repo();
+      await savePlan(dir, plan('Order'), { baseHash: null });
+      const stored = await updatePlan(dir, 'order', (p) => ({ ...p, updatedAt: 'u1' }));
+      expect(stored.plan.updatedAt).toBe('u1');
+      expect(stored.hash).toBe(sha(await readFile(file(dir, 'order'), 'utf8')));
+      expect(await readPlan(dir, 'order')).toEqual(stored);
+    });
+
+    it('retries after a concurrent write and keeps both changes', async () => {
+      const dir = await repo();
+      await savePlan(dir, plan('Order'), { baseHash: null });
+      let calls = 0;
+      const stored = await updatePlan(dir, 'order', (p) => {
+        if (++calls === 1) {
+          // Another writer lands between our read and our save.
+          writeFileSync(file(dir, 'order'), serializePlan({ ...p, createdAt: '2020-01-01T00:00:00.000Z' }));
+        }
+        return { ...p, updatedAt: 'mine' };
+      });
+      expect(calls).toBe(2);
+      expect(stored.plan.createdAt).toBe('2020-01-01T00:00:00.000Z');
+      expect(stored.plan.updatedAt).toBe('mine');
+      expect((await readPlan(dir, 'order'))?.plan).toEqual(stored.plan);
+    });
+
+    it('rejects with the conflict after 3 retries', async () => {
+      const dir = await repo();
+      await savePlan(dir, plan('Order'), { baseHash: null });
+      let calls = 0;
+      const err = await updatePlan(dir, 'order', (p) => {
+        writeFileSync(file(dir, 'order'), serializePlan({ ...p, updatedAt: `other-${++calls}` }));
+        return { ...p, updatedAt: 'mine' };
+      }).catch((e) => e);
+      expect(err).toBeInstanceOf(PlanConflictError);
+      expect(calls).toBe(4);
+    });
+
+    it('rejects an unknown slug and an unsafe slug', async () => {
+      const dir = await repo();
+      await expect(updatePlan(dir, 'nope', (p) => p)).rejects.toThrow('No plan "nope".');
+      await expect(updatePlan(dir, '../x', (p) => p)).rejects.toThrow('Invalid plan slug');
+    });
+
+    it('throws the parse error for an invalid file without retrying', async () => {
+      const dir = await repo();
+      await savePlan(dir, plan('Order'), { baseHash: null });
+      await writeFile(file(dir, 'order'), '{not json');
+      let calls = 0;
+      await expect(updatePlan(dir, 'order', (p) => (calls++, p))).rejects.toThrow(SyntaxError);
+      expect(calls).toBe(0);
+    });
   });
 });
