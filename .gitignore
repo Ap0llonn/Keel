@@ -5,3 +5,6 @@ obj/
 .superpowers/
 fixtures/**/.planner/
 *.tsbuildinfo
+.next/
+apps/web/out/
+next-env.d.ts
