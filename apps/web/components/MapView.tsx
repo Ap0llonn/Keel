@@ -18,6 +18,19 @@ type SlotData = { slug: string; row: string; lane: string; role: string };
 /** Lets the "+" slots call back without putting callbacks in node data (keeps nodes memoized). */
 const AddContext = createContext<(slug: string, kind: string) => void>(() => {});
 
+/**
+ * One data object per node object (and role): a merge after a plan edit hands back the same object for
+ * untouched nodes, so their memoized TypeNode does not re-render.
+ */
+const typeDataCache = new WeakMap<TypeData['node'], TypeData>();
+function typeDataOf(node: TypeData['node'], role: string): TypeData {
+  const hit = typeDataCache.get(node);
+  if (hit && hit.role === role) return hit;
+  const data: TypeData = { node, role };
+  typeDataCache.set(node, data);
+  return data;
+}
+
 const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
   const { node, role } = data;
   const stubs = node.methods.filter((m) => m.bodyKind === 'notImplemented').length;
@@ -133,7 +146,7 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
       const node = byId.get(p.id)!;
       return {
         id: p.id, type: 'type', position: { x: p.x, y: p.y },
-        data: { node, role: node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other' },
+        data: typeDataOf(node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other'),
         width: NODE_W, height: NODE_H, draggable: false,
       };
     });

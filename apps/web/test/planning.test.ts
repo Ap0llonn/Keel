@@ -17,7 +17,7 @@ const plan = (slice: string, extra: Partial<Plan> = {}): Plan => ({
 const comp = (id: string, name: string, origin: 'new' | 'existing' = 'new') => ({
   id, origin, kind: 'Repository', name, stem: origin === 'new' ? 'Order' : null, methods: [], properties: [], status: 'planned' as const,
 });
-const entry = (status: PlanEntry['status']): PlanEntry => ({ plan: plan('A'), hash: null, savedSlug: null, status, conflict: null });
+const entry = (status: PlanEntry['status']): PlanEntry => ({ plan: plan('A'), hash: null, savedSlug: null, status, conflict: null, conflictReason: null });
 
 describe('saveIndicator', () => {
   it('reports failures first, then pending work, then Saved', () => {

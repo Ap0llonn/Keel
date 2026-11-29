@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan, StoredPlan } from '@slice-planner/core';
-import { createPollGuard, planReducer, renameClash, type PlanEntry } from '../lib/planSession';
+import {
+  createPollGuard, deleteTargets, hasUnsavedWork, isForced, pendingFlushes, planReducer, renameClash, type PlanEntry,
+} from '../lib/planSession';
 
 function plan(slice: string, extra: Partial<Plan> = {}): Plan {
   return {
@@ -96,13 +98,13 @@ describe('planReducer', () => {
   function conflicted(current: StoredPlan | null) {
     let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'mine' }) });
     s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
-    return planReducer(s, { type: 'conflict', slug: 'order-item', current });
+    return planReducer(s, { type: 'conflict', slug: 'order-item', current, reason: current ? 'changed' : 'invalid' });
   }
 
   it('conflict records the server version', () => {
     const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
     const s = conflicted(cur);
-    expect(s['order-item']).toMatchObject({ status: 'conflict', conflict: cur });
+    expect(s['order-item']).toMatchObject({ status: 'conflict', conflict: cur, conflictReason: 'changed' });
     expect(s['order-item']!.plan.updatedAt).toBe('mine');
   });
 
@@ -113,15 +115,33 @@ describe('planReducer', () => {
     expect(s['order-item']!.plan.updatedAt).toBe('theirs');
   });
 
-  it('resolve theirs with a deleted server file drops the entry', () => {
-    const s = planReducer(conflicted(null), { type: 'resolve', slug: 'order-item', choice: 'theirs' });
-    expect(s['order-item']).toBeUndefined();
+  it('an unreadable server file is an invalid conflict that theirs never drops', () => {
+    const c = conflicted(null);
+    expect(c['order-item']).toMatchObject({ status: 'conflict', conflict: null, conflictReason: 'invalid' });
+    expect(planReducer(c, { type: 'resolve', slug: 'order-item', choice: 'theirs' })).toBe(c);
+  });
+
+  it('resolve mine on an unreadable file forces the next save', () => {
+    const s = planReducer(conflicted(null), { type: 'resolve', slug: 'order-item', choice: 'mine' });
+    expect(s['order-item']).toMatchObject({ status: 'dirty', hash: null });
+    expect(isForced(s['order-item']!)).toBe(true);
+    expect(s['order-item']!.plan.updatedAt).toBe('mine');
+  });
+
+  it('resolve later keeps the edits unsaved, not forced', () => {
+    let s = planReducer(conflicted(null), { type: 'resolve', slug: 'order-item', choice: 'later' });
+    expect(s['order-item']).toMatchObject({ status: 'error', conflict: null, conflictReason: null });
+    expect(isForced(s['order-item']!)).toBe(false);
+    expect(s['order-item']!.plan.updatedAt).toBe('mine');
+    s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'again' }) });
+    expect(s['order-item']!.status).toBe('dirty');
   });
 
   it('resolve mine becomes dirty on top of the server hash and keeps the conflict as a force marker', () => {
     const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
     const s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
     expect(s['order-item']).toMatchObject({ status: 'dirty', hash: 'h2', conflict: cur });
+    expect(isForced(s['order-item']!)).toBe(true);
     expect(s['order-item']!.plan.updatedAt).toBe('mine');
   });
 
@@ -129,7 +149,7 @@ describe('planReducer', () => {
     const cur = stored('OrderItem', 'h2');
     let s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
     s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
-    s = planReducer(s, { type: 'conflict', slug: 'order-item', current: cur });
+    s = planReducer(s, { type: 'conflict', slug: 'order-item', current: cur, reason: 'changed' });
     expect(s['order-item']).toMatchObject({ status: 'error', conflict: cur });
     s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'again' }) });
     expect(s['order-item']!.status).toBe('dirty');
@@ -140,7 +160,8 @@ describe('planReducer', () => {
     let s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
     s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
     s = planReducer(s, { type: 'saved', slug: 'order-item', stored: stored('OrderItem', 'h3') });
-    expect(s['order-item']).toMatchObject({ status: 'saved', conflict: null, hash: 'h3' });
+    expect(s['order-item']).toMatchObject({ status: 'saved', conflict: null, conflictReason: null, hash: 'h3' });
+    expect(isForced(s['order-item']!)).toBe(false);
   });
 
   it('a rename during a save lands the new hash on the renamed entry', () => {
@@ -213,5 +234,57 @@ describe('createPollGuard', () => {
     const t = g.begin();
     g.saveStarted();
     expect(g.accept(t)).toBe(false);
+  });
+});
+
+describe('hasUnsavedWork', () => {
+  it('is true while any plan is not saved', () => {
+    const s = loadedState();
+    expect(hasUnsavedWork({})).toBe(false);
+    expect(hasUnsavedWork(s)).toBe(false);
+    for (const status of ['dirty', 'saving', 'error', 'conflict'] as const) {
+      expect(hasUnsavedWork({ ...s, x: { ...s['order-item']!, status } })).toBe(true);
+    }
+  });
+});
+
+describe('pendingFlushes', () => {
+  it('lists the saves a closing page must still send', () => {
+    let s = planReducer(loadedState(), { type: 'loaded', stored: [stored('OrderItem', 'h1'), stored('Cart', 'hc')] });
+    s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('Basket', { updatedAt: 'x' }) });
+    s = planReducer(s, { type: 'created', plan: plan('Fresh') });
+    expect(pendingFlushes(s)).toEqual([
+      { slug: 'basket', body: { plan: plan('Basket', { updatedAt: 'x' }), baseHash: 'h1', previousSlug: 'order-item' }, force: false },
+      { slug: 'fresh', body: { plan: plan('Fresh'), baseHash: null }, force: false },
+    ]);
+  });
+
+  it('skips entries that are saving, failed or in conflict', () => {
+    let s = planReducer(loadedState(), { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'x' }) });
+    s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    expect(pendingFlushes(s)).toEqual([]);
+  });
+});
+
+describe('deleteTargets', () => {
+  it('deletes the slug the plan was last saved under', () => {
+    expect(deleteTargets('order-item', 'order-item', 'order-item', null)).toEqual(['order-item']);
+    expect(deleteTargets('fresh', null, null, null)).toEqual([]);
+  });
+
+  it('also deletes the slug an in-flight save of this plan just wrote', () => {
+    // Renamed Basket -> Cart while the Basket save (from order-item) was in flight, then deleted.
+    expect(deleteTargets('cart', 'order-item', 'basket', { slug: 'basket', from: 'order-item', ok: true }))
+      .toEqual(['basket']);
+    expect(deleteTargets('cart', 'order-item', 'order-item', { slug: 'basket', from: 'order-item', ok: true }))
+      .toEqual(['order-item', 'basket']);
+    // A first save that landed for a never-saved plan.
+    expect(deleteTargets('fresh', null, null, { slug: 'fresh', from: null, ok: true })).toEqual(['fresh']);
+  });
+
+  it('never deletes what a failed save or another plan\'s save targeted', () => {
+    expect(deleteTargets('cart', 'order-item', 'order-item', { slug: 'basket', from: 'order-item', ok: false }))
+      .toEqual(['order-item']);
+    expect(deleteTargets('cart', 'cart', 'cart', { slug: 'other', from: 'other', ok: true })).toEqual(['cart']);
   });
 });

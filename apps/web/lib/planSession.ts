@@ -1,6 +1,8 @@
 import { sliceSlug, type Plan, type StoredPlan } from '@slice-planner/core';
 
 export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
+/** Why a save was refused: the file holds another version (`changed`) or exists but cannot be read (`invalid`). */
+export type ConflictReason = 'changed' | 'invalid';
 
 export interface PlanEntry {
   plan: Plan;
@@ -9,11 +11,13 @@ export interface PlanEntry {
   /** Slug of the file on disk (differs from the entry key after a rename); null when never saved. */
   savedSlug: string | null;
   status: SaveStatus;
-  /**
-   * `conflict` status: the server's version (null = file deleted). After `resolve mine` it stays set
-   * as the marker that the next save is forced (`?force=1`); cleared by a successful save.
-   */
+  /** The server's version when a save conflicted with reason `changed`; null otherwise. */
   conflict: StoredPlan | null;
+  /**
+   * Set when a save conflicted. After `resolve mine` it stays set as the marker that the next save is
+   * forced (`?force=1`); cleared by a successful save or by `resolve later`.
+   */
+  conflictReason: ConflictReason | null;
 }
 
 export type PlanEvent =
@@ -24,15 +28,18 @@ export type PlanEvent =
   /** `previousSlug` = the previousSlug sent with the save; lets a rename made while saving find its entry. */
   | { type: 'saved'; slug: string; stored: StoredPlan; previousSlug?: string | null }
   | { type: 'saveFailed'; slug: string }
-  | { type: 'conflict'; slug: string; current: StoredPlan | null }
-  | { type: 'resolve'; slug: string; choice: 'theirs' | 'mine' }
+  | { type: 'conflict'; slug: string; current: StoredPlan | null; reason: ConflictReason }
+  /** `later` (unreadable file only): keep the edits unsaved, leave the file alone. */
+  | { type: 'resolve'; slug: string; choice: ResolveChoice }
   | { type: 'deleted'; slug: string };
+
+export type ResolveChoice = 'theirs' | 'mine' | 'later';
 
 type State = Record<string, PlanEntry>;
 
 /** True when the next save of this entry must be sent with force=1. */
 export function isForced(e: PlanEntry): boolean {
-  return e.conflict !== null;
+  return e.conflictReason !== null;
 }
 
 function without(s: State, key: string): State {
@@ -41,7 +48,9 @@ function without(s: State, key: string): State {
 }
 
 function savedEntry(st: StoredPlan): PlanEntry {
-  return { plan: st.plan, hash: st.hash, savedSlug: sliceSlug(st.plan.slice), status: 'saved', conflict: null };
+  return {
+    plan: st.plan, hash: st.hash, savedSlug: sliceSlug(st.plan.slice), status: 'saved', conflict: null, conflictReason: null,
+  };
 }
 
 export function planReducer(s: State, e: PlanEvent): State {
@@ -69,7 +78,7 @@ export function planReducer(s: State, e: PlanEvent): State {
     case 'created': {
       const key = sliceSlug(e.plan.slice);
       if (s[key]) return s;
-      return { ...s, [key]: { plan: e.plan, hash: null, savedSlug: null, status: 'dirty', conflict: null } };
+      return { ...s, [key]: { plan: e.plan, hash: null, savedSlug: null, status: 'dirty', conflict: null, conflictReason: null } };
     }
     case 'edited': {
       const cur = s[e.slug];
@@ -97,7 +106,7 @@ export function planReducer(s: State, e: PlanEvent): State {
       const savedSlug = sliceSlug(e.stored.plan.slice);
       if (cur.status === 'saving') return { ...s, [key]: { ...savedEntry(e.stored), savedSlug } };
       // Edited meanwhile: keep the newer plan, move its base to what the server now holds.
-      return { ...s, [key]: { ...cur, hash: e.stored.hash, savedSlug, conflict: null } };
+      return { ...s, [key]: { ...cur, hash: e.stored.hash, savedSlug, conflict: null, conflictReason: null } };
     }
     case 'saveFailed': {
       const cur = s[e.slug];
@@ -109,7 +118,7 @@ export function planReducer(s: State, e: PlanEvent): State {
       if (!cur || cur.status !== 'saving') return s;
       // A forced save never conflicts legitimately (only renames onto another plan do): no second dialog.
       if (isForced(cur)) return { ...s, [e.slug]: { ...cur, status: 'error' } };
-      return { ...s, [e.slug]: { ...cur, status: 'conflict', conflict: e.current } };
+      return { ...s, [e.slug]: { ...cur, status: 'conflict', conflict: e.current, conflictReason: e.reason } };
     }
     case 'resolve': {
       const cur = s[e.slug];
@@ -117,13 +126,60 @@ export function planReducer(s: State, e: PlanEvent): State {
       if (e.choice === 'mine') {
         return { ...s, [e.slug]: { ...cur, status: 'dirty', hash: cur.conflict?.hash ?? null } };
       }
-      const rest = without(s, e.slug);
-      if (!cur.conflict) return rest;
-      return { ...rest, [sliceSlug(cur.conflict.plan.slice)]: savedEntry(cur.conflict) };
+      if (e.choice === 'later') {
+        return { ...s, [e.slug]: { ...cur, status: 'error', conflict: null, conflictReason: null } };
+      }
+      // An unreadable file has no version to load: never drop the plan for it.
+      if (!cur.conflict) return s;
+      return { ...without(s, e.slug), [sliceSlug(cur.conflict.plan.slice)]: savedEntry(cur.conflict) };
     }
     case 'deleted':
       return s[e.slug] ? without(s, e.slug) : s;
   }
+}
+
+/** True while some edit is not on disk yet; closing the page now would lose it. */
+export function hasUnsavedWork(s: State): boolean {
+  return Object.values(s).some((e) => e.status !== 'saved');
+}
+
+export interface SaveRequest {
+  slug: string;
+  body: { plan: Plan; baseHash: string | null; previousSlug?: string };
+  force: boolean;
+}
+
+/** The save that `dirty` entry `key` sends now. */
+export function saveRequestFor(key: string, e: PlanEntry): SaveRequest {
+  const previousSlug = e.savedSlug !== null && e.savedSlug !== key ? e.savedSlug : undefined;
+  return {
+    slug: key,
+    body: { plan: e.plan, baseHash: e.hash, ...(previousSlug !== undefined ? { previousSlug } : {}) },
+    force: isForced(e),
+  };
+}
+
+/** Saves a closing page sends best-effort: every dirty entry (saving/failed/conflicting ones need the user). */
+export function pendingFlushes(s: State): SaveRequest[] {
+  return Object.entries(s).filter(([, e]) => e.status === 'dirty').map(([k, e]) => saveRequestFor(k, e));
+}
+
+/** A save that settled while a delete waited for it: the slug it wrote to, the slug it started from. */
+export interface SettledSave { slug: string; from: string | null; ok: boolean }
+
+/**
+ * Files to delete for plan `slug` once any in-flight save settled: the slug it is now saved under, plus
+ * the slug that save just wrote when it was this plan's save (its key, or started from the same file).
+ * A failed save never wrote: its target may be another plan's file and is left alone.
+ */
+export function deleteTargets(
+  slug: string, savedBefore: string | null, savedNow: string | null, save: SettledSave | null,
+): string[] {
+  const out = new Set<string>();
+  if (savedNow !== null) out.add(savedNow);
+  const ours = save !== null && (save.slug === slug || (save.from !== null && save.from === savedBefore));
+  if (save && save.ok && ours) out.add(save.slug);
+  return [...out];
 }
 
 /** Message when renaming `plan` (currently at key `slug`) would land on another plan's slug; else null. */

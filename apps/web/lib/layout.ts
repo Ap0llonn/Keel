@@ -31,15 +31,20 @@ export function layoutMap(
   const colOf = (lane: string | null) => (lane !== null && laneIndex.has(lane) ? laneIndex.get(lane)! : columns.length - 1);
 
   const rowNames = map.rows.map((r) => r.name);
-  for (const n of map.nodes) if (!rowNames.includes(n.row)) rowNames.push(n.row);
-  for (const r of map.plannedRows ?? []) if (!rowNames.includes(r.name)) rowNames.push(r.name);
   const rowIndex = new Map(rowNames.map((r, i) => [r, i]));
+  const addRow = (name: string) => {
+    if (!rowIndex.has(name)) rowIndex.set(name, rowNames.push(name) - 1);
+  };
+  for (const n of map.nodes) addRow(n.row);
+  for (const r of map.plannedRows ?? []) addRow(r.name);
 
   // Group into cells, interfaces first then by name.
   const cells = new Map<string, (MapNode | PlanningNode)[]>();
   for (const n of map.nodes) {
     const key = `${rowIndex.get(n.row)}:${colOf(n.lane)}`;
-    cells.set(key, [...(cells.get(key) ?? []), n]);
+    const list = cells.get(key);
+    if (list) list.push(n);
+    else cells.set(key, [n]);
   }
   for (const list of cells.values()) {
     list.sort((a, b) =>
