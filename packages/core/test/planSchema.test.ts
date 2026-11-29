@@ -62,6 +62,41 @@ describe('parsePlan', () => {
     expect(problemsOf(plan).join('\n')).toMatch(/duplicate/i);
   });
 
+  it('rejects non-identifier slice, method, param and property names', () => {
+    const slice = { ...validPlan(), slice: 'Order Item' };
+    expect(problemsOf(slice).join('\n')).toContain('slice');
+    const method = validPlan();
+    method.components[0]!.methods[0]!.name = 'Place Order';
+    expect(problemsOf(method).join('\n')).toContain('methods.0.name');
+    const param = validPlan();
+    param.components[0]!.methods[0]!.params[0]!.name = 'the order';
+    expect(problemsOf(param).join('\n')).toContain('params.0.name');
+    const prop = validPlan();
+    prop.components[0]!.properties = [{ name: '1st', type: 'int' }];
+    expect(problemsOf(prop).join('\n')).toContain('properties.0.name');
+  });
+
+  it('rejects empty types and return types', () => {
+    const ret = validPlan();
+    ret.components[0]!.methods[0]!.returnType = '';
+    expect(problemsOf(ret).join('\n')).toContain('returnType');
+    const param = validPlan();
+    param.components[0]!.methods[0]!.params[0]!.type = '';
+    expect(problemsOf(param).join('\n')).toContain('params.0.type');
+    const prop = validPlan();
+    prop.components[0]!.properties = [{ name: 'Id', type: '' }];
+    expect(problemsOf(prop).join('\n')).toContain('properties.0.type');
+  });
+
+  it('reports duplicate ids together with field problems', () => {
+    const plan = validPlan();
+    plan.components[1]!.id = 'c1';
+    plan.components[0]!.name = 'Not Valid';
+    const joined = problemsOf(plan).join('\n');
+    expect(joined).toMatch(/duplicate/i);
+    expect(joined).toContain('Not Valid');
+  });
+
   it('reports every problem', () => {
     const plan = { ...validPlan(), schemaVersion: 3 };
     plan.components[0]!.name = 'Not Valid';
@@ -74,6 +109,8 @@ describe('sliceSlug / isIdentifier', () => {
     expect(sliceSlug('OrderItem')).toBe('order-item');
     expect(sliceSlug('Order')).toBe('order');
     expect(sliceSlug('HTTPLog')).toBe('http-log');
+    expect(sliceSlug('Order_Item')).toBe('order-item');
+    expect(sliceSlug('_Order__Item_')).toBe('order-item');
   });
 
   it('checks identifiers', () => {

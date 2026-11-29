@@ -38,16 +38,21 @@ export function sliceSlug(slice: string): string {
   return slice
     .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
+    .replace(/_+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-')
     .toLowerCase();
 }
 
-const NamedTypeSchema = z.object({ name: z.string(), type: z.string() }).strict();
+const IdentifierSchema = z.string().refine(isIdentifier, { message: 'must be a valid identifier' });
+
+const NamedTypeSchema = z.object({ name: IdentifierSchema, type: z.string().min(1) }).strict();
 
 const PlannedMethodSchema = z.object({
   id: z.string().min(1),
-  name: z.string().min(1),
+  name: IdentifierSchema,
   params: z.array(NamedTypeSchema),
-  returnType: z.string(),
+  returnType: z.string().min(1),
   note: z.string(),
   status: z.literal('planned'),
 }).strict();
@@ -76,7 +81,7 @@ const PlanConnectionSchema = z.object({
 
 const PlanSchema = z.object({
   schemaVersion: z.literal(PLAN_SCHEMA_VERSION),
-  slice: z.string().min(1),
+  slice: IdentifierSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
   components: z.array(PlanComponentSchema),
