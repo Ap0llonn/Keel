@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan, StoredPlan } from '@slice-planner/core';
-import { planReducer, type PlanEntry } from '../lib/planSession';
+import { createPollGuard, planReducer, renameClash, type PlanEntry } from '../lib/planSession';
 
 function plan(slice: string, extra: Partial<Plan> = {}): Plan {
   return {
@@ -153,5 +153,65 @@ describe('planReducer', () => {
 
   it('deleted removes the entry', () => {
     expect(planReducer(loadedState(), { type: 'deleted', slug: 'order-item' })).toEqual({});
+  });
+});
+
+describe('renameClash', () => {
+  it('names the plan that blocks a rename and allows free names', () => {
+    const s: State = planReducer(loadedState(), { type: 'created', plan: plan('Basket') });
+    expect(renameClash(s, 'order-item', plan('Basket'))).toBe('A plan named "Basket" already exists.');
+    expect(renameClash(s, 'order-item', plan('Cart'))).toBeNull();
+    expect(renameClash(s, 'order-item', plan('OrderItem'))).toBeNull();
+  });
+});
+
+describe('createPollGuard', () => {
+  it('accepts a poll when no save ran meanwhile', () => {
+    const g = createPollGuard();
+    const t = g.begin();
+    expect(t).not.toBeNull();
+    expect(g.accept(t)).toBe(true);
+  });
+
+  it('does not start a poll while a save is busy', () => {
+    const g = createPollGuard();
+    g.saveStarted();
+    expect(g.begin()).toBeNull();
+    g.saveSettled();
+    expect(g.begin()).not.toBeNull();
+  });
+
+  it('drops a poll that started before a save settled (content revert)', () => {
+    const g = createPollGuard();
+    let s = planReducer({}, { type: 'loaded', stored: [stored('OrderItem', 'h1')] });
+    const t = g.begin(); // GET starts, reads the h1 file
+    s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'new' }) });
+    g.saveStarted(); s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    s = planReducer(s, { type: 'saved', slug: 'order-item', stored: stored('OrderItem', 'h2', { updatedAt: 'new' }) });
+    g.saveSettled();
+    const stale = [stored('OrderItem', 'h1')];
+    // The reducer alone would accept it and revert the content...
+    expect(planReducer(s, { type: 'loaded', stored: stale })['order-item']!.plan.updatedAt).not.toBe('new');
+    // ...so the guard must reject it.
+    expect(g.accept(t)).toBe(false);
+  });
+
+  it('drops a poll that started before a rename save settled (ghost of the old slug)', () => {
+    const g = createPollGuard();
+    let s = planReducer({}, { type: 'loaded', stored: [stored('OrderItem', 'h1')] });
+    const t = g.begin();
+    s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('Basket') });
+    g.saveStarted(); s = planReducer(s, { type: 'saveStarted', slug: 'basket' });
+    s = planReducer(s, { type: 'saved', slug: 'basket', previousSlug: 'order-item', stored: stored('Basket', 'h2') });
+    g.saveSettled();
+    expect(Object.keys(planReducer(s, { type: 'loaded', stored: [stored('OrderItem', 'h1')] })).sort()).toContain('order-item');
+    expect(g.accept(t)).toBe(false);
+  });
+
+  it('drops a poll still in flight when a save starts', () => {
+    const g = createPollGuard();
+    const t = g.begin();
+    g.saveStarted();
+    expect(g.accept(t)).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlanEditError, sliceSlug, type Plan } from '@slice-planner/core';
 import { deletePlanRequest, fetchPlans, savePlanRequest, type PlanFileError } from './plansApi';
-import { isForced, planReducer, type PlanEntry, type PlanEvent } from './planSession';
+import { createPollGuard, isForced, planReducer, renameClash, type PlanEntry, type PlanEvent } from './planSession';
 
 const POLL_MS = 2000;
 const DEBOUNCE_MS = 500;
@@ -35,6 +35,7 @@ export function usePlans(): PlansSession {
   const ready = useRef(new Set<string>());
   const busy = useRef(false);
   const alive = useRef(true);
+  const guard = useRef(createPollGuard());
 
   const dispatch = useCallback((e: PlanEvent) => {
     stateRef.current = planReducer(stateRef.current, e);
@@ -56,6 +57,7 @@ export function usePlans(): PlansSession {
       const forced = isForced(entry);
       const previousSlug = entry.savedSlug !== null && entry.savedSlug !== key ? entry.savedSlug : undefined;
       dispatch({ type: 'saveStarted', slug: key });
+      guard.current.saveStarted();
       const r = await savePlanRequest(key, { plan: entry.plan, baseHash: entry.hash, previousSlug }, forced);
       if (r.kind === 'ok') {
         setSaveError(null);
@@ -68,6 +70,7 @@ export function usePlans(): PlansSession {
         dispatch({ type: 'saveFailed', slug: key });
       }
     } finally {
+      guard.current.saveSettled();
       busy.current = false;
     }
     // Edits made during the save were re-queued by their own timers; just continue.
@@ -98,9 +101,11 @@ export function usePlans(): PlansSession {
     alive.current = true;
     let stopped = false;
     const poll = async () => {
+      const token = guard.current.begin();
+      if (token === null) return; // a write is in flight; the next tick polls
       try {
         const listing = await fetchPlans();
-        if (stopped) return;
+        if (stopped || !guard.current.accept(token)) return; // stale: a save settled meanwhile
         setPollError(null);
         setFileErrors(listing.errors);
         dispatch({ type: 'loaded', stored: listing.plans });
@@ -111,14 +116,18 @@ export function usePlans(): PlansSession {
     void poll();
     const id = setInterval(poll, POLL_MS);
     const pending = timers.current;
+    const readySet = ready.current;
+    
     return () => {
       stopped = true;
       alive.current = false;
       clearInterval(id);
-      for (const t of pending.values()) clearTimeout(t);
+      // Flush: an edit made <500 ms before unmount must still be saved.
+      for (const [k, t] of pending) { clearTimeout(t); readySet.add(k); }
       pending.clear();
+      void pump();
     };
-  }, [dispatch]);
+  }, [dispatch, pump]);
 
   const edit = useCallback((slug: string, fn: (p: Plan) => Plan, opts?: { immediate?: boolean }): string | null => {
     const entry = stateRef.current[slug];
@@ -130,9 +139,10 @@ export function usePlans(): PlansSession {
       if (e instanceof PlanEditError) return e.message;
       throw e;
     }
+    const clash = renameClash(stateRef.current, slug, next);
+    if (clash) return clash;
     const key = sliceSlug(next.slice);
     dispatch({ type: 'edited', slug, plan: next });
-    if (!stateRef.current[key] || stateRef.current[key]!.plan !== next) return null; // refused (name clash)
     if (key !== slug) cancel(slug);
     if (stateRef.current[key]!.status === 'dirty') schedule(key, opts?.immediate === true);
     return null;
@@ -147,12 +157,15 @@ export function usePlans(): PlansSession {
     const entry = stateRef.current[slug];
     if (!entry) return;
     cancel(slug);
+    guard.current.saveStarted();
     try {
       if (entry.savedSlug !== null) await deletePlanRequest(entry.savedSlug);
       setSaveError(null);
       dispatch({ type: 'deleted', slug });
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : 'Could not delete the plan');
+    } finally {
+      guard.current.saveSettled();
     }
   }, [dispatch, cancel]);
 

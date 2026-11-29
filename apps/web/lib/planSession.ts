@@ -125,3 +125,26 @@ export function planReducer(s: State, e: PlanEvent): State {
       return s[e.slug] ? without(s, e.slug) : s;
   }
 }
+
+/** Message when renaming `plan` (currently at key `slug`) would land on another plan's slug; else null. */
+export function renameClash(s: State, slug: string, plan: Plan): string | null {
+  const key = sliceSlug(plan.slice);
+  return key !== slug && s[key] ? `A plan named "${plan.slice}" already exists.` : null;
+}
+
+/**
+ * Rejects stale polls. A GET that started before a save/delete began or settled may carry pre-write
+ * data (reverting content, resurrecting a renamed plan's old slug), so its result must be dropped.
+ */
+export function createPollGuard() {
+  let gen = 0;
+  let busy = 0;
+  return {
+    /** Token for a new poll, or null when a write is in flight (don't poll now). */
+    begin(): number | null { return busy > 0 ? null : gen; },
+    saveStarted() { busy++; gen++; },
+    saveSettled() { busy = Math.max(0, busy - 1); gen++; },
+    /** True when no write started or settled since `begin` and none is in flight. */
+    accept(token: number | null): boolean { return token !== null && busy === 0 && token === gen; },
+  };
+}
