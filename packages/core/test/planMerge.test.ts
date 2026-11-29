@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   connect, createSlicePlan, focusMap, mergePlansIntoMap, planMethodOnExisting, plannedNodeId, sliceSlug,
-  type EditContext, type Plan,
+  type EditContext, type Plan, type TypeFact,
 } from '../src/index.js';
+import { makeType } from './helpers.js';
 import { now, setup } from './planFixture.js';
 
 const REPO = 'CleanApi.Infrastructure.Repositories.UserRepository';
@@ -18,6 +19,37 @@ function fixture() {
   plan = planMethodOnExisting(plan, REPO, ctx);
   return { map, conventions, plan };
 }
+
+/** The Order slice's types as re-analysis finds them once implemented. */
+const orderTypes: Record<string, TypeFact> = {
+  OrdersController: makeType({
+    name: 'OrdersController', id: 'CleanApi.Api.Controllers.OrdersController', namespace: 'CleanApi.Api.Controllers',
+    project: 'CleanApi.Api', file: 'src/CleanApi.Api/Controllers/OrdersController.cs',
+    baseType: 'Microsoft.AspNetCore.Mvc.ControllerBase', attributes: ['ApiController', 'Route'],
+    constructorDependencies: ['CleanApi.Application.Supervisors.OrderSupervisor'],
+  }),
+  OrderSupervisor: makeType({
+    name: 'OrderSupervisor', id: 'CleanApi.Application.Supervisors.OrderSupervisor',
+    namespace: 'CleanApi.Application.Supervisors', project: 'CleanApi.Application',
+    file: 'src/CleanApi.Application/Supervisors/OrderSupervisor.cs',
+    references: ['CleanApi.Application.Dtos.OrderDto'],
+  }),
+  OrderRepository: makeType({
+    name: 'OrderRepository', id: 'CleanApi.Infrastructure.Repositories.OrderRepository',
+    namespace: 'CleanApi.Infrastructure.Repositories', project: 'CleanApi.Infrastructure',
+    file: 'src/CleanApi.Infrastructure/Repositories/OrderRepository.cs', references: ['CleanApi.Domain.Entities.Order'],
+  }),
+  OrderDto: makeType({
+    name: 'OrderDto', id: 'CleanApi.Application.Dtos.OrderDto', kind: 'record', namespace: 'CleanApi.Application.Dtos',
+    project: 'CleanApi.Application', file: 'src/CleanApi.Application/Dtos/OrderDto.cs',
+  }),
+  Order: makeType({
+    name: 'Order', id: 'CleanApi.Domain.Entities.Order', namespace: 'CleanApi.Domain.Entities',
+    project: 'CleanApi.Domain', file: 'src/CleanApi.Domain/Entities/Order.cs',
+  }),
+};
+const SUPERVISOR = 'CleanApi.Application.Supervisors.OrderSupervisor';
+const reanalysed = (names: string[]) => setup(names.map((n) => orderTypes[n]!)).map;
 
 describe('mergePlansIntoMap', () => {
   it('adds one row per plan before Other and planned nodes with derived files', () => {
@@ -96,5 +128,109 @@ describe('mergePlansIntoMap', () => {
     expect(third.nodes.find((n) => n.id === REPO)!.plannedMethodCount).toBe(2);
     const untouched = existing.filter((id) => id !== REPO);
     for (const id of untouched) expect(third.nodes.find((n) => n.id === id)).toBe(first.nodes.find((n) => n.id === id));
+  });
+
+  it('carries each component status onto its planned node', () => {
+    const { map, conventions, plan } = fixture();
+    const sup = plan.components.find((c) => c.name === 'OrderSupervisor')!;
+    const marked: Plan = {
+      ...plan, components: plan.components.map((c) => (c.id === sup.id ? { ...c, status: 'in_progress' as const } : c)),
+    };
+    const pm = mergePlansIntoMap(map, [marked], conventions);
+    expect(pm.nodes.find((n) => n.id === plannedNodeId('order', sup.id))!.planned)
+      .toMatchObject({ slug: 'order', componentId: sup.id, status: 'in_progress' });
+    expect(pm.nodes.find((n) => n.name === 'OrderDto')!.planned!.status).toBe('planned');
+    expect(pm.nodes.find((n) => n.id === plannedNodeId('order', sup.id))!.folded).toBeNull();
+    expect(pm.nodes.find((n) => n.id === REPO)!.folded).toBeNull();
+  });
+
+  it('folds a planned component onto the real node once its class exists', () => {
+    const { conventions, plan } = fixture();
+    const sup = plan.components.find((c) => c.name === 'OrderSupervisor')!;
+    const ctrl = plan.components.find((c) => c.name === 'OrdersController')!;
+    const marked: Plan = {
+      ...plan, components: plan.components.map((c) => (c.id === sup.id ? { ...c, status: 'implemented' as const } : c)),
+    };
+    const pm = mergePlansIntoMap(reanalysed(['OrderSupervisor']), [marked], conventions);
+    expect(pm.nodes.some((n) => n.id === plannedNodeId('order', sup.id))).toBe(false);
+    expect(pm.nodes.filter((n) => n.name === 'OrderSupervisor')).toHaveLength(1);
+    expect(pm.nodes.find((n) => n.id === SUPERVISOR)).toMatchObject({
+      planned: null, folded: { slug: 'order', componentId: sup.id, status: 'implemented' },
+    });
+    const planned = pm.edges.filter((e) => e.kind === 'planned');
+    expect(planned).toContainEqual(expect.objectContaining({ from: plannedNodeId('order', ctrl.id), to: SUPERVISOR }));
+    expect(planned.every((e) => pm.nodes.some((n) => n.id === e.from) && pm.nodes.some((n) => n.id === e.to))).toBe(true);
+    expect(pm.plannedRows).toEqual([{ name: 'Order', slug: 'order' }]);
+
+    // The fold is part of the identity cache key: same fold, same object; a new status, a new object.
+    const map = reanalysed(['OrderSupervisor']);
+    const real = (p: Plan) => mergePlansIntoMap(map, [p], conventions).nodes.find((n) => n.id === SUPERVISOR)!;
+    const done: Plan = {
+      ...marked, components: marked.components.map((c) => (c.id === sup.id ? { ...c, status: 'done' as const } : c)),
+    };
+    expect(real(marked)).toBe(real(marked));
+    expect(real(done)).not.toBe(real(marked));
+    expect(real(done).folded!.status).toBe('done');
+  });
+
+  it('focus on a fully folded plan leaves out other plans that connect to its nodes', () => {
+    const { conventions, plan } = fixture();
+    const map = reanalysed(Object.keys(orderTypes));
+    const ctx: EditContext = { map, conventions, otherPlans: [], now };
+    let invoice = createSlicePlan({ slice: 'Invoice', ops: ['get'], now }, map, conventions, []);
+    const invSup = invoice.components.find((c) => c.kind === 'Supervisor')!;
+    invoice = connect(invoice, invSup.id, SUPERVISOR, null, ctx);
+    const pm = mergePlansIntoMap(map, [invoice, plan], conventions);
+    const f = focusMap(pm, 'order');
+    expect(f.nodes.some((n) => n.id === SUPERVISOR)).toBe(true);
+    expect(f.nodes.some((n) => n.planned?.slug === 'invoice')).toBe(false);
+    expect(f.rows.map((r) => r.name)).not.toContain('Invoice');
+  });
+
+  it('drops planned edges a real dependency already draws, and the row of a fully folded plan', () => {
+    const { conventions, plan } = fixture();
+    const map = reanalysed(Object.keys(orderTypes));
+    const pm = mergePlansIntoMap(map, [plan], conventions);
+    expect(pm.nodes.some((n) => n.id.startsWith('plan:'))).toBe(false);
+    for (const c of plan.components.filter((x) => x.origin === 'new')) {
+      expect(pm.nodes.filter((n) => n.folded?.componentId === c.id)).toHaveLength(1);
+    }
+    const dto = 'CleanApi.Application.Dtos.OrderDto';
+    expect(map.edges).toContainEqual({ from: SUPERVISOR, to: dto, kind: 'uses' });
+    expect(pm.edges.filter((e) => e.from === SUPERVISOR && e.to === dto)).toEqual([{ from: SUPERVISOR, to: dto, kind: 'uses' }]);
+    expect(pm.edges.filter((e) => e.kind === 'planned').every((e) => e.from !== e.to)).toBe(true);
+    expect(pm.plannedRows).toEqual([]);
+
+    const f = focusMap(pm, 'order');
+    const folded = pm.nodes.filter((n) => n.folded?.slug === 'order').map((n) => n.id);
+    expect(folded).toHaveLength(5);
+    for (const id of folded) expect(f.nodes.some((n) => n.id === id)).toBe(true);
+    expect(f.nodes.some((n) => n.id === REPO)).toBe(true);
+    expect(f.nodes.some((n) => n.row === 'Product')).toBe(false);
+  });
+
+  it('folds a class onto one plan only, the first in order', () => {
+    const { conventions, plan } = fixture();
+    const twin: Plan = { ...plan, slice: 'Order2' };
+    const pm = mergePlansIntoMap(reanalysed(['OrderSupervisor']), [twin, plan], conventions);
+    const sup = plan.components.find((c) => c.name === 'OrderSupervisor')!;
+    expect(pm.nodes.find((n) => n.id === SUPERVISOR)!.folded!.slug).toBe('order');
+    expect(pm.nodes.some((n) => n.id === plannedNodeId('order2', sup.id))).toBe(true);
+  });
+
+  it('counts only pending planned methods not already on the node', () => {
+    const { map, conventions, plan } = fixture();
+    const existing = plan.components.find((c) => c.origin === 'existing' && c.name === REPO)!;
+    const base = existing.methods[0]!;
+    const withMethods = (methods: Plan['components'][number]['methods']): Plan => ({
+      ...plan, components: plan.components.map((c) => (c.id === existing.id ? { ...c, methods } : c)),
+    });
+    const done = { ...base, id: 'm-done', name: 'ArchiveAsync', status: 'done' as const };
+    const present = { ...base, id: 'm-present', name: 'FindAsync' };
+    const pending = { ...base, id: 'm-pending', name: 'PurgeAsync' };
+    const two = mergePlansIntoMap(map, [withMethods([done, present])], conventions);
+    expect(two.nodes.find((n) => n.id === REPO)).toMatchObject({ plannedMethodCount: 0, methodsFrom: ['order'] });
+    const three = mergePlansIntoMap(map, [withMethods([done, present, pending])], conventions);
+    expect(three.nodes.find((n) => n.id === REPO)!.plannedMethodCount).toBe(1);
   });
 });
