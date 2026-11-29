@@ -1,0 +1,110 @@
+import type { Profile } from '../profiles/schema.js';
+import type { ComponentDetails, PlanDetails } from './details.js';
+
+const code = (s: string) => `\`${s}\``;
+const doneTag = (status: string) => (status === 'done' ? ' (done, skip)' : '');
+
+function fileEntry(
+  c: ComponentDetails, path: string, project: string, namespace: string, kind: string, name: string, exists: boolean,
+): string[] {
+  const conv = c.convention;
+  const lines = [`- ${code(path)}${doneTag(c.status)}`, `  - ${kind} ${code(name)} in project ${code(project)}, namespace ${code(namespace)}`];
+  if (exists) lines.push("  - already exists: complete it, don't recreate it");
+  if (conv) {
+    if (conv.baseType) lines.push(`  - base type: ${code(conv.baseType)}`);
+    if (conv.attributes.length) lines.push(`  - attributes: ${conv.attributes.map(code).join(', ')}`);
+    if (conv.constructorInjection) lines.push('  - constructor injection: inject dependencies listed under Connections');
+    if (conv.examples.length) lines.push(`  - imitate: ${conv.examples.map(code).join(', ')}`);
+  }
+  return lines;
+}
+
+/** Markdown instructions an AI agent follows to implement a slice plan. */
+export function buildBrief(details: PlanDetails, profile: Profile): string {
+  const out: string[] = [];
+  const placeableNew = details.components.filter((c) => c.origin === 'new' && c.placeable);
+  const existing = details.components.filter((c) => c.origin === 'existing' && c.placeable);
+  const notPlaceable = details.components.filter((c) => !c.placeable);
+
+  if (details.warnings.length) {
+    out.push('## Warnings', '', ...details.warnings.map((w) => `- ${w}`), '');
+  }
+
+  out.push(
+    '## Goal', '',
+    `Implement the ${code(details.slice)} slice planned in Slice Planner.`,
+    `Repository language: ${profile.displayName} (${code(details.language)}). Solution: ${code(details.solutionPath)}.`,
+    '',
+    '## Rules', '',
+    "- Follow the example files' style exactly.",
+    '- Create the listed files only where they are listed.',
+    '- Do not rename or restructure existing code beyond the listed changes.',
+    '- Call `update_status` with status `in_progress` on a component when you start it.',
+    '- After each method compiles, call `update_status` with status `implemented` for that method.',
+    '- You may mark work `implemented`, but never set `done`; only the user does.',
+    '- If the plan is wrong or incomplete, keep going where possible and say what differs in the status `note` instead of improvising silently.',
+    '- Items marked "(done, skip)" are finished; leave them alone.',
+    '',
+    '## Files to create', '',
+  );
+  if (!placeableNew.length) out.push('None.');
+  for (const c of placeableNew) {
+    const t = c.targets!;
+    if (t.interfaceFile && t.interfaceName) {
+      out.push(...fileEntry(c, t.interfaceFile, t.project, t.namespace, 'interface', t.interfaceName, t.interfaceExists));
+    }
+    out.push(...fileEntry(c, t.file, t.project, t.namespace, c.kind, t.className, t.exists));
+  }
+  out.push('', '## Members', '');
+  const withMembers = placeableNew.filter((c) => c.methods.length || c.properties.length);
+  if (!withMembers.length) out.push('None.');
+  for (const c of withMembers) {
+    out.push(`### ${c.name}${doneTag(c.status)}`, '');
+    for (const m of c.methods) {
+      out.push(`- ${code(m.signature)}${doneTag(m.status)}${m.note ? `: ${m.note}` : ''} [${m.status}]`);
+    }
+    for (const p of c.properties) out.push(`- property ${code(`${p.type} ${p.name}`)}`);
+    out.push('');
+  }
+  if (out[out.length - 1] !== '') out.push('');
+
+  out.push('## Connections', '');
+  if (!details.connections.length) out.push('None.');
+  for (const k of details.connections) {
+    out.push(`- ${code(k.from)} → ${code(k.to)}${k.payload ? ` (payload ${code(k.payload)})` : ''}`);
+  }
+
+  out.push('', '## Changes to existing code', '');
+  const registrations = placeableNew.filter((c) => c.registration);
+  const changed = existing.filter((c) => c.methods.length || c.properties.length);
+  if (!changed.length && !registrations.length) out.push('None.');
+  for (const c of changed) {
+    out.push(`### ${c.existing!.name}${doneTag(c.status)}`, '', `File: ${code(c.existing!.file ?? 'unknown (run analyze)')}`, '');
+    for (const m of c.methods) {
+      out.push(`- add ${code(m.signature)}${doneTag(m.status)}${m.note ? `: ${m.note}` : ''} [${m.status}]`);
+    }
+    out.push('');
+  }
+  if (registrations.length) {
+    out.push('Registrations:', '');
+    for (const c of registrations) out.push(`- In ${code(c.registration!.file)} add ${code(c.registration!.line)}`);
+  }
+
+  if (notPlaceable.length) {
+    out.push(
+      '', '## Not placeable', '',
+      'Do not create or guess these. Report each with `update_status` status `planned` and a note saying why it could not be placed.', '',
+    );
+    for (const c of notPlaceable) {
+      out.push(`- ${code(c.existing?.name ?? c.name)} (${c.kind}, id ${code(c.id)})`);
+    }
+  }
+
+  out.push('', '## Status ids', '', '| id | name | kind | status |', '| --- | --- | --- | --- |');
+  for (const c of details.components) {
+    out.push(`| ${c.id} | ${c.existing?.name ?? c.name} | ${c.kind} | ${c.status} |`);
+    for (const m of c.methods) out.push(`| ${m.id} | ${c.existing?.name ?? c.name}.${m.name} | method | ${m.status} |`);
+  }
+  out.push('');
+  return out.join('\n');
+}

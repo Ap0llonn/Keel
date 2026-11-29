@@ -21,6 +21,7 @@ export * from './plan/edit.js';
 export * from './plan/status.js';
 export * from './plan/targets.js';
 export * from './plan/details.js';
+export * from './plan/brief.js';
 export * from './plan/mergeIntoMap.js';
 export * from './profiles/schema.js';
 export * from './profiles/resolve.js';
