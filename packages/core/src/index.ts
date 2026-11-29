@@ -1,1 +1,4 @@
 export * from './facts/schema.js';
+export * from './naming.js';
+export * from './graph/buildGraph.js';
+export * from './clustering/cluster.js';
