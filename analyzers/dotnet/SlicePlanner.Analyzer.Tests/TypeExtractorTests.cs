@@ -68,6 +68,16 @@ public class TypeExtractorTests(CleanApiFixture f)
     }
 
     [Fact]
+    public void References_IgnoreOwnBaseList()
+    {
+        Assert.DoesNotContain(Sup + "IUserSupervisor", f.Type(Sup + "UserSupervisor").References);
+        var repo = f.Type("CleanApi.Infrastructure.Repositories.UserRepository");
+        Assert.DoesNotContain("CleanApi.Infrastructure.Repositories.Repository`1", repo.References);
+        Assert.DoesNotContain("CleanApi.Application.Abstractions.IUserRepository", repo.References);
+        Assert.Contains("CleanApi.Domain.Entities.User", repo.References); // still used in FindAsync
+    }
+
+    [Fact]
     public void Paths_AreRepoRelativeForwardSlashes()
     {
         Assert.All(f.Facts.Types, t =>

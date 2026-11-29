@@ -25,7 +25,7 @@ export interface MapNode {
 export interface MapEdge {
   from: string;
   to: string;
-  kind: 'uses' | 'implements';
+  kind: 'uses' | 'implements' | 'inherits';
 }
 
 export interface ArchitectureMap {
@@ -54,6 +54,9 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
   for (const [from, deps] of graph.uses) for (const to of deps) relations.push({ from, to, kind: 'uses' });
   for (const [iface, impls] of graph.implementations) {
     for (const impl of impls) relations.push({ from: impl, to: iface, kind: 'implements' });
+  }
+  for (const t of facts.types) {
+    if (t.baseType && graph.types.has(t.baseType)) relations.push({ from: t.id, to: t.baseType, kind: 'inherits' });
   }
 
   // Nodes: clustered types, plus unclustered types touching one.

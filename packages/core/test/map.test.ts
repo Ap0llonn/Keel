@@ -12,7 +12,6 @@ function facts(extra = [] as ReturnType<typeof makeType>[]) {
     makeType({ name: 'Repository`1', id: `${REPO}Repository\`1`, methods: [m('Count')] }),
     ...extra,
   ]);
-  f.types.find((t) => t.name === 'UserRepository')!.references.push(`${REPO}Repository\`1`);
   f.diagnostics = ['Warning: x'];
   return f;
 }
@@ -46,6 +45,7 @@ describe('buildArchitectureMap', () => {
   it('draws uses and implements edges between nodes only', () => {
     const map = build();
     expect(map.edges).toContainEqual({ from: `${SUP}UserSupervisor`, to: `${SUP}IUserSupervisor`, kind: 'implements' });
+    expect(map.edges).toContainEqual({ from: `${REPO}UserRepository`, to: `${REPO}Repository\`1`, kind: 'inherits' });
     expect(map.edges).toContainEqual({ from: 'CleanApi.Api.Controllers.UsersController', to: `${SUP}IUserSupervisor`, kind: 'uses' });
     const ids = new Set(map.nodes.map((n) => n.id));
     expect(map.edges.every((e) => ids.has(e.from) && ids.has(e.to))).toBe(true);

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ArchitectureMap, MapNode } from '@slice-planner/core';
+import { displayName } from '../lib/names';
 import { roleVar } from '../lib/roles';
 
 interface Props {
@@ -10,13 +11,14 @@ interface Props {
   onClose: () => void;
 }
 
-const short = (id: string) => id.split('.').pop() ?? id;
 
 export function Inspector({ map, node, onSelect, onClose }: Props) {
   const role = map.lanes.find((l) => l.kind === node.lane)?.role ?? 'other';
   const usedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'uses').map((e) => e.from);
   const implementsIds = map.edges.filter((e) => e.from === node.id && e.kind === 'implements').map((e) => e.to);
   const implementedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'implements').map((e) => e.from);
+  const inheritsFrom = map.edges.filter((e) => e.from === node.id && e.kind === 'inherits').map((e) => e.to);
+  const inheritedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'inherits').map((e) => e.from);
   const known = new Set(map.nodes.map((n) => n.id));
 
   const links = (ids: string[]) =>
@@ -26,7 +28,7 @@ export function Inspector({ map, node, onSelect, onClose }: Props) {
       <ul>
         {ids.map((id) => (
           <li key={id}>
-            {known.has(id) ? <button className="link" onClick={() => onSelect(id)}>{short(id)}</button> : short(id)}
+            {known.has(id) ? <button className="link" onClick={() => onSelect(id)}>{displayName(id)}</button> : displayName(id)}
           </li>
         ))}
       </ul>
@@ -35,7 +37,7 @@ export function Inspector({ map, node, onSelect, onClose }: Props) {
   return (
     <aside className="inspector" aria-label="Type details">
       <button className="close" onClick={onClose} aria-label="Close details">×</button>
-      <h3>{node.name}</h3>
+      <h3>{displayName(node.name)}</h3>
       <div className="sub">
         <span className="badge" style={{ ['--badge' as string]: roleVar(role) }}>{node.kind ?? 'Unassigned'}</span>
         <span>{node.typeKind}</span>
@@ -65,6 +67,8 @@ export function Inspector({ map, node, onSelect, onClose }: Props) {
         </section>
       )}
 
+      {inheritsFrom.length > 0 && <section><h4>Inherits from</h4>{links(inheritsFrom)}</section>}
+      {inheritedBy.length > 0 && <section><h4>Inherited by</h4>{links(inheritedBy)}</section>}
       {implementsIds.length > 0 && <section><h4>Implements</h4>{links(implementsIds)}</section>}
       {implementedBy.length > 0 && <section><h4>Implemented by</h4>{links(implementedBy)}</section>}
       <section><h4>Uses</h4>{links(node.dependencies)}</section>

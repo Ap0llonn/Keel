@@ -7,6 +7,7 @@ import {
 import { memo, useMemo } from 'react';
 import type { ArchitectureMap, MapNode } from '@slice-planner/core';
 import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, UNASSIGNED } from '../lib/layout';
+import { displayName } from '../lib/names';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
 
 type TypeData = { node: MapNode; role: string; selected: boolean; dimmed: boolean };
@@ -21,7 +22,7 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
   return (
     <div className={cls} style={{ ['--node-color' as string]: roleVar(role) }} title={node.id}>
       <Handle type="target" position={Position.Left} />
-      <div className="name">{node.name}</div>
+      <div className="name">{displayName(node.name)}</div>
       <div className="meta">
         <span>{node.typeKind}</span>
         <span>{node.methods.length} methods</span>
@@ -109,7 +110,7 @@ export function MapView({ map, selectedId, onSelect }: Props) {
         type: 'smoothstep',
         animated: active,
         style: {
-          strokeDasharray: e.kind === 'implements' ? '5 4' : undefined,
+          strokeDasharray: e.kind === 'implements' ? '5 4' : e.kind === 'inherits' ? '2 3' : undefined,
           stroke: active ? 'var(--accent)' : 'var(--muted)',
           strokeWidth: active ? 2 : 1,
           opacity: selectedId === null ? 0.45 : active ? 1 : 0.08,

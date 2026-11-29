@@ -70,7 +70,8 @@ public static class TypeExtractor
         {
             var node = r.GetSyntax();
             var model = compilation.GetSemanticModel(r.SyntaxTree);
-            foreach (var n in node.DescendantNodes().OfType<SimpleNameSyntax>())
+            // The base list (": Base, IFoo") is inheritance, captured by baseType/interfaces, not a "use".
+            foreach (var n in node.DescendantNodes(d => d is not BaseListSyntax).OfType<SimpleNameSyntax>())
             {
                 var type = model.GetSymbolInfo(n).Symbol switch
                 {
