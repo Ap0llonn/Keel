@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PlanConflictError, deletePlan, listPlans, savePlan } from '@slice-planner/adapters';
-import { PlanValidationError, parsePlan, sliceSlug } from '@slice-planner/core';
+import { PlanConflictError, deletePlan, listPlans, readConventions, savePlan } from '@slice-planner/adapters';
+import { PlanValidationError, checkPlanIdentifiers, parsePlan, profileOf, sliceSlug } from '@slice-planner/core';
 
 const MAX_BODY = 1024 * 1024;
 const SLUG = /^[a-z0-9-]+$/;
@@ -82,6 +82,10 @@ export async function handlePlanRoute(
     if (e instanceof PlanValidationError) return json(res, 400, { error: e.message, problems: e.problems });
     throw e;
   }
+  // A broken conventions file is reported elsewhere; here it just means the default (C#) profile.
+  const conventions = await readConventions(repoRoot).catch(() => null);
+  const problems = checkPlanIdentifiers(plan, profileOf(conventions ?? {}));
+  if (problems.length > 0) return json(res, 400, { error: 'Invalid names for this language', problems });
   if (sliceSlug(plan.slice) !== slug) return json(res, 400, { error: 'Slug does not match the slice name' });
 
   try {

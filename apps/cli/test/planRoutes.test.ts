@@ -110,4 +110,33 @@ describe('/api/plans', () => {
     expect(r.status).toBe(200);
     expect(await readdir(join(repoRoot, '.planner', 'plans'))).toEqual(['basket.json']);
   });
+
+  it('checks names against the language profile before saving', async () => {
+    const { mkdir, writeFile, rm, readdir: rd } = await import('node:fs/promises');
+    const bad: Plan = {
+      ...plan('Dollar'),
+      components: [{ id: 'c1', origin: 'new', kind: 'service', name: '$Order', stem: 'Order', methods: [], properties: [], status: 'planned' }],
+    };
+    const conv = (profile?: unknown) => JSON.stringify({
+      schemaVersion: 1, generatedAt: '', solutionPath: '', layers: [], components: [], sliceTemplate: null, profile,
+    });
+    const path = join(repoRoot, '.planner', 'conventions.json');
+    await mkdir(join(repoRoot, '.planner'), { recursive: true });
+    try {
+      await writeFile(path, conv());
+      const res = await put('dollar', { plan: bad, baseHash: null });
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe('Invalid names for this language');
+      expect(body.problems.join('\n')).toContain('$Order');
+      expect(await rd(join(repoRoot, '.planner', 'plans'))).not.toContain('dollar.json');
+
+      const { CSHARP_PROFILE } = await import('@slice-planner/core');
+      const lax = { ...CSHARP_PROFILE, naming: { ...CSHARP_PROFILE.naming, identifier: '^[$A-Za-z_][$A-Za-z0-9_]*$' } };
+      await writeFile(path, conv({ value: lax, sources: [], warnings: [] }));
+      expect((await put('dollar', { plan: bad, baseHash: null })).status).toBe(200);
+    } finally {
+      await rm(path, { force: true });
+    }
+  });
 });

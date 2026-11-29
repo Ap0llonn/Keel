@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
 import { analyze } from './analyzeCommand.js';
+import { profileShow } from './profileCommand.js';
 import { printSummary } from './printSummary.js';
 import { serve } from './serveCommand.js';
 
@@ -36,6 +37,24 @@ program
     try {
       const result = await analyze(repoPath, { solution: opts.solution });
       console.log(opts.json ? JSON.stringify(result.conventions, null, 2) : printSummary(result));
+    } catch (e) {
+      console.error(e instanceof Error ? e.message : String(e));
+      process.exitCode = 1;
+    }
+  });
+
+program
+  .command('profile')
+  .description('Inspect language profiles')
+  .command('show')
+  .description('Print the resolved profile for a language and where it came from')
+  .argument('[repoPath]', 'repository root', '.')
+  .option('--language <id>', 'language id (default: from conventions.json, else csharp)')
+  .action(async (repoPath: string, opts: { language?: string }) => {
+    try {
+      const { text, ok } = await profileShow(repoPath, opts.language);
+      console.log(text);
+      if (!ok) process.exitCode = 1;
     } catch (e) {
       console.error(e instanceof Error ? e.message : String(e));
       process.exitCode = 1;
