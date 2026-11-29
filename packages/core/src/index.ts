@@ -7,3 +7,5 @@ export * from './slices/detectSlices.js';
 export * from './conventions/schema.js';
 export * from './conventions/infer.js';
 export * from './conventions/merge.js';
+export * from './map/buildMap.js';
+export * from './map/state.js';

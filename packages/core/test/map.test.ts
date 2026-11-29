@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { buildArchitectureMap, inferConventions, OTHER_ROW } from '../src/index.js';
+import { chainFacts, m } from './fixtures.js';
+import { makeType } from './helpers.js';
+
+const REPO = 'CleanApi.Infrastructure.Repositories.';
+const SUP = 'CleanApi.Application.Supervisors.';
+const now = new Date('2026-11-29T12:00:00Z');
+
+function facts(extra = [] as ReturnType<typeof makeType>[]) {
+  const f = chainFacts([
+    makeType({ name: 'Repository`1', id: `${REPO}Repository\`1`, methods: [m('Count')] }),
+    ...extra,
+  ]);
+  f.types.find((t) => t.name === 'UserRepository')!.references.push(`${REPO}Repository\`1`);
+  f.diagnostics = ['Warning: x'];
+  return f;
+}
+
+function build(f = facts()) {
+  return buildArchitectureMap(f, inferConventions(f, now));
+}
+
+describe('buildArchitectureMap', () => {
+  it('uses the conventions layers as lanes and slices as rows', () => {
+    const f = facts();
+    const map = buildArchitectureMap(f, inferConventions(f, now));
+    expect(map.lanes).toEqual(inferConventions(f, now).layers);
+    expect(map.rows.map((r) => r.name)).toEqual(['Product', 'User', OTHER_ROW]);
+    expect(map.diagnostics).toEqual(['Warning: x']);
+    expect(map.solutionPath).toBe('CleanApi.sln');
+    expect(map.generatedAt).toBe(now.toISOString());
+  });
+
+  it('places clustered types in their lane and slice', () => {
+    const node = build().nodes.find((n) => n.id === `${SUP}UserSupervisor`)!;
+    expect(node).toMatchObject({ lane: 'Supervisor', row: 'User', kind: 'Supervisor', typeKind: 'class' });
+    expect(node.dependencies).toContain('CleanApi.Application.Abstractions.IUserRepository');
+    expect(node.methods.map((x) => x.name)).toEqual(['Get']);
+  });
+
+  it('includes unclustered types connected to the architecture, in the Other row', () => {
+    expect(build().nodes.find((n) => n.id === `${REPO}Repository\`1`)).toMatchObject({ lane: null, row: OTHER_ROW, kind: null });
+  });
+
+  it('draws uses and implements edges between nodes only', () => {
+    const map = build();
+    expect(map.edges).toContainEqual({ from: `${SUP}UserSupervisor`, to: `${SUP}IUserSupervisor`, kind: 'implements' });
+    expect(map.edges).toContainEqual({ from: 'CleanApi.Api.Controllers.UsersController', to: `${SUP}IUserSupervisor`, kind: 'uses' });
+    const ids = new Set(map.nodes.map((n) => n.id));
+    expect(map.edges.every((e) => ids.has(e.from) && ids.has(e.to))).toBe(true);
+    expect(new Set(map.edges.map((e) => `${e.from}>${e.to}>${e.kind}`)).size).toBe(map.edges.length);
+  });
+
+  it('leaves out isolated types and the Other row when unused', () => {
+    const f = chainFacts([makeType({ name: 'HealthCheck', methods: [m('Ping')] })]);
+    const map = buildArchitectureMap(f, inferConventions(f, now));
+    expect(map.nodes.map((n) => n.name)).not.toContain('HealthCheck');
+    expect(map.rows.map((r) => r.name)).not.toContain(OTHER_ROW);
+  });
+});

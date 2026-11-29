@@ -1,0 +1,104 @@
+import type { FactsDocument, MethodFact, TypeFact } from '../facts/schema.js';
+import { clusterTypes } from '../clustering/cluster.js';
+import type { Conventions } from '../conventions/schema.js';
+import { buildTypeGraph } from '../graph/buildGraph.js';
+import type { Layer } from '../layers/orderLayers.js';
+import { detectSlices } from '../slices/detectSlices.js';
+
+export const OTHER_ROW = 'Other';
+
+export interface MapNode {
+  id: string;
+  name: string;
+  /** Cluster kind, null when the type belongs to no detected kind. */
+  kind: string | null;
+  /** Lane = kind; null → the "Unassigned" column. */
+  lane: string | null;
+  row: string;
+  typeKind: TypeFact['kind'];
+  file: string;
+  methods: MethodFact[];
+  properties: { name: string; type: string }[];
+  dependencies: string[];
+}
+
+export interface MapEdge {
+  from: string;
+  to: string;
+  kind: 'uses' | 'implements';
+}
+
+export interface ArchitectureMap {
+  schemaVersion: 1;
+  generatedAt: string;
+  solutionPath: string;
+  diagnostics: string[];
+  lanes: Layer[];
+  rows: { name: string }[];
+  nodes: MapNode[];
+  edges: MapEdge[];
+}
+
+export function buildArchitectureMap(facts: FactsDocument, conventions: Conventions): ArchitectureMap {
+  const graph = buildTypeGraph(facts);
+  const clusters = clusterTypes(facts);
+  const slices = detectSlices(facts, clusters, conventions.layers);
+
+  const kindOf = new Map<string, string>();
+  for (const c of clusters) for (const id of c.memberIds) kindOf.set(id, c.kind);
+  const rowOf = new Map<string, string>();
+  for (const s of slices) for (const c of s.components) for (const id of c.typeIds) rowOf.set(id, s.name);
+
+  // Every relation, type level.
+  const relations: MapEdge[] = [];
+  for (const [from, deps] of graph.uses) for (const to of deps) relations.push({ from, to, kind: 'uses' });
+  for (const [iface, impls] of graph.implementations) {
+    for (const impl of impls) relations.push({ from: impl, to: iface, kind: 'implements' });
+  }
+
+  // Nodes: clustered types, plus unclustered types touching one.
+  const included = new Set(kindOf.keys());
+  for (const r of relations) {
+    if (kindOf.has(r.from) && !kindOf.has(r.to)) included.add(r.to);
+    if (kindOf.has(r.to) && !kindOf.has(r.from)) included.add(r.from);
+  }
+
+  const seen = new Set<string>();
+  const edges = relations.filter((r) => {
+    const key = `${r.from}>${r.to}>${r.kind}`;
+    if (!included.has(r.from) || !included.has(r.to) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  const nodes: MapNode[] = [...included].sort().map((id) => {
+    const t = graph.types.get(id)!;
+    const kind = kindOf.get(id) ?? null;
+    return {
+      id,
+      name: t.name,
+      kind,
+      lane: kind,
+      row: rowOf.get(id) ?? OTHER_ROW,
+      typeKind: t.kind,
+      file: t.file,
+      methods: t.methods,
+      properties: t.properties,
+      dependencies: [...(graph.uses.get(id) ?? [])].filter((d) => included.has(d)).sort(),
+    };
+  });
+
+  const rows = slices.map((s) => ({ name: s.name }));
+  if (nodes.some((n) => n.row === OTHER_ROW)) rows.push({ name: OTHER_ROW });
+
+  return {
+    schemaVersion: 1,
+    generatedAt: conventions.generatedAt,
+    solutionPath: conventions.solutionPath,
+    diagnostics: facts.diagnostics,
+    lanes: conventions.layers,
+    rows,
+    nodes,
+    edges,
+  };
+}
