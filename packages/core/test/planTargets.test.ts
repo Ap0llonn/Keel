@@ -24,6 +24,14 @@ describe('deriveTargets', () => {
     expect(t.interfaceFile).toBe('src/CleanApi.Application/Supervisors/IOrderService.cs');
   });
 
+  it('derives the interface from the renamed class, not the old stem', () => {
+    const ctx = { map, conventions, otherPlans: [], now };
+    const renamed = renameComponent(plan, get('OrderSupervisor').id, 'InvoiceSupervisor', ctx);
+    const t = deriveTargets(renamed.components.find((c) => c.name === 'InvoiceSupervisor')!, conventions)!;
+    expect(t.interfaceName).toBe('IInvoiceSupervisor');
+    expect(t.interfaceFile).toBe('src/CleanApi.Application/Supervisors/IInvoiceSupervisor.cs');
+  });
+
   it('has no interface for kinds without an interface pattern', () => {
     const t = deriveTargets(get('OrdersController'), conventions)!;
     expect(t.interfaceName).toBeNull();

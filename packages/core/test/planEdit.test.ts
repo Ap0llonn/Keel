@@ -50,6 +50,13 @@ describe('plan edits', () => {
       .toThrow(PlanEditError);
   });
 
+  it('refuses a slice rename that would duplicate a component name', () => {
+    const { ctx, plan } = fixture();
+    const renamed = renameComponent(plan, byName(plan, 'OrderRepository').id, 'InvoiceSupervisor', ctx);
+    expect(() => renameSlice(renamed, 'Invoice', ctx)).toThrow(/InvoiceSupervisor/);
+    expect(() => renameSlice(renamed, 'Invoice', ctx)).toThrow(PlanEditError);
+  });
+
   it('adds components with a free name and removes them with their connections', () => {
     const { ctx, plan } = fixture();
     const added = addComponent(plan, 'Supervisor', ctx);

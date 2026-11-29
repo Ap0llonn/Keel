@@ -37,9 +37,13 @@ export function deriveTargets(component: PlanComponent, conventions: Conventions
     if (recovered === null) {
       interfaceName = `I${className}`;
     } else {
-      // {Names} gets the recovered plural; {Name} the component's stem, else the recovered text.
-      const singular = component.stem ?? recovered.text;
-      const plural = recovered.plural ? recovered.text : pluralize(singular);
+      // Fill from the recovered text, so a renamed class and its interface stay in agreement.
+      let singular = recovered.text;
+      let plural = pluralize(recovered.text);
+      if (recovered.plural) {
+        plural = recovered.text;
+        if (component.stem !== null && pluralize(component.stem) === recovered.text) singular = component.stem;
+      }
       interfaceName = interfacePattern.replace('{Names}', plural).replace('{Name}', singular);
     }
   }

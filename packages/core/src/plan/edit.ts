@@ -69,6 +69,13 @@ export function renameSlice(plan: Plan, slice: string, ctx: EditContext): Plan {
       properties: c.properties.map(rewrite),
     };
   });
+  const seen = new Set<string>();
+  for (const c of components) {
+    if (seen.has(c.name)) {
+      throw new PlanEditError(`Renaming the slice would give two components the name "${c.name}"; rename one of them first.`);
+    }
+    seen.add(c.name);
+  }
   return touch(plan, ctx, { slice, components });
 }
 
