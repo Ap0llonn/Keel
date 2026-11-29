@@ -97,6 +97,21 @@ describe('parsePlan', () => {
     expect(joined).toContain('Not Valid');
   });
 
+  it('rejects a slice with no letter or digit', () => {
+    expect(problemsOf({ ...validPlan(), slice: '_' }).join('\n')).toContain('slice');
+    expect(problemsOf({ ...validPlan(), slice: '__' }).join('\n')).toContain('slice');
+  });
+
+  it('reports duplicate ids together with method-name and slice problems', () => {
+    const plan = { ...validPlan(), slice: 'Bad Slice' };
+    plan.components[1]!.id = 'c1';
+    plan.components[0]!.methods[0]!.name = 'Place Order';
+    const joined = problemsOf(plan).join('\n');
+    expect(joined).toMatch(/duplicate/i);
+    expect(joined).toContain('methods.0.name');
+    expect(joined).toContain('slice');
+  });
+
   it('reports every problem', () => {
     const plan = { ...validPlan(), schemaVersion: 3 };
     plan.components[0]!.name = 'Not Valid';

@@ -81,7 +81,9 @@ const PlanConnectionSchema = z.object({
 
 const PlanSchema = z.object({
   schemaVersion: z.literal(PLAN_SCHEMA_VERSION),
-  slice: IdentifierSchema,
+  slice: IdentifierSchema.refine((s) => /[A-Za-z0-9]/.test(s), {
+    message: 'must contain at least one letter or digit',
+  }),
   createdAt: z.string(),
   updatedAt: z.string(),
   components: z.array(PlanComponentSchema),
