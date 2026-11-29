@@ -19,5 +19,5 @@ export function mergeConventions(previous: Conventions | null, fresh: Convention
       ? previous.sliceTemplate
       : fresh.sliceTemplate;
 
-  return { ...fresh, components, sliceTemplate };
+  return { ...fresh, components, sliceTemplate, language: fresh.language, profile: fresh.profile };
 }

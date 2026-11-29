@@ -59,3 +59,13 @@ describe('buildArchitectureMap', () => {
     expect(map.rows.map((r) => r.name)).not.toContain(OTHER_ROW);
   });
 });
+
+describe('buildArchitectureMap with an unknown language', () => {
+  it('builds the same rows and reports the missing profile', () => {
+    const f = facts();
+    const k = { ...f, language: 'kotlin' };
+    const map = buildArchitectureMap(k, inferConventions(k, now));
+    expect(map.rows).toEqual(build(f).rows);
+    expect(map.diagnostics.some((d) => d.startsWith('Profile: No profile for "kotlin"'))).toBe(true);
+  });
+});

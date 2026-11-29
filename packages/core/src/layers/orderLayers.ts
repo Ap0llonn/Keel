@@ -1,6 +1,7 @@
 import type { FactsDocument } from '../facts/schema.js';
 import type { Cluster } from '../clustering/cluster.js';
 import { MODEL_KIND } from '../clustering/cluster.js';
+import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 import type { TypeGraph } from '../graph/buildGraph.js';
 
 export type Role = 'entry' | 'orchestration' | 'data-access' | 'model' | 'other';
@@ -11,7 +12,12 @@ export interface Layer {
   depth: number | null;
 }
 
-export function orderLayers(facts: FactsDocument, graph: TypeGraph, clusters: Cluster[]): Layer[] {
+export function orderLayers(
+  facts: FactsDocument,
+  graph: TypeGraph,
+  clusters: Cluster[],
+  profile: Profile = CSHARP_PROFILE,
+): Layer[] {
   const kindOf = new Map<string, string>();
   for (const c of clusters) for (const id of c.memberIds) kindOf.set(id, c.kind);
 
@@ -32,11 +38,14 @@ export function orderLayers(facts: FactsDocument, graph: TypeGraph, clusters: Cl
   }
 
   // Entry kinds.
-  const endpointTypes = new Set(facts.endpoints.filter((e) => e.kind === 'controller').map((e) => e.typeId));
+  const { entryAttributes, classEndpointKinds } = profile.detection;
+  const endpointTypes = new Set(
+    facts.endpoints.filter((e) => classEndpointKinds.includes(e.kind)).map((e) => e.typeId),
+  );
   const entries = active
     .filter((c) =>
       c.memberIds.some(
-        (id) => endpointTypes.has(id) || graph.types.get(id)?.attributes.includes('ApiController'),
+        (id) => endpointTypes.has(id) || entryAttributes.some((a) => graph.types.get(id)?.attributes.includes(a)),
       ),
     )
     .map((c) => c.kind);

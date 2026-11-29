@@ -3,6 +3,8 @@ import { clusterTypes, type Cluster } from '../clustering/cluster.js';
 import { MODEL_KIND } from '../clustering/cluster.js';
 import { buildTypeGraph } from '../graph/buildGraph.js';
 import { orderLayers, type Layer } from '../layers/orderLayers.js';
+import { resolveProfile, type ResolvedProfile } from '../profiles/resolve.js';
+import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 import { isPluralStem, normalizeStem } from '../naming.js';
 import { deriveSliceTemplate, detectSlices, stemOf } from '../slices/detectSlices.js';
 import type { ComponentConvention, Conventions, Placement } from './schema.js';
@@ -28,13 +30,18 @@ function templatize(parts: string[], stem: string): string[] {
   return parts.map((p) => (normalizeStem(p) === target ? (isPluralStem(p) ? '{Names}' : '{Name}') : p));
 }
 
+/** Replace `{Key}` placeholders in a profile template. */
+function fill(template: string, values: Record<string, string>): string {
+  return Object.entries(values).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), template);
+}
+
 function dirname(file: string): string {
   const i = file.lastIndexOf('/');
   return i < 0 ? '' : file.slice(0, i);
 }
 
-function placementOf(members: TypeFact[], kind: string): Placement {
-  const stems = members.map((t) => stemOf(t.name, t.kind === 'interface', kind));
+function placementOf(members: TypeFact[], kind: string, profile: Profile): Placement {
+  const stems = members.map((t) => stemOf(t.name, t.kind === 'interface', kind, profile));
   return {
     project: mode(members.map((t) => t.project)) ?? '',
     folderPattern: mode(members.map((t, i) => templatize(dirname(t.file).split('/'), stems[i]!).join('/'))) ?? '',
@@ -47,19 +54,23 @@ function conventionFor(
   layer: Layer | undefined,
   types: Map<string, TypeFact>,
   facts: FactsDocument,
+  profile: Profile,
 ): ComponentConvention {
   const ids = cluster.implementationIds.length > 0 ? cluster.implementationIds : cluster.interfaceIds;
   const members = ids.map((id) => types.get(id)!).filter(Boolean);
-  const stems = members.map((t) => stemOf(t.name, t.kind === 'interface', cluster.kind));
+  const stems = members.map((t) => stemOf(t.name, t.kind === 'interface', cluster.kind, profile));
 
   const plural = majority(stems.map(isPluralStem));
   const token = plural ? '{Names}' : '{Name}';
   const suffix = cluster.kind === MODEL_KIND ? '' : cluster.kind;
   const classPattern = `${token}${suffix}`;
-  const interfacePattern = cluster.interfaceIds.length > 0 ? `I${token}${suffix}` : null;
+  const interfacePattern =
+    cluster.interfaceIds.length > 0 && profile.templates.interface !== null
+      ? fill(profile.templates.interface, { Name: `${token}${suffix}` })
+      : null;
 
   const interfaces = cluster.interfaceIds.map((id) => types.get(id)!).filter(Boolean);
-  const placement = placementOf(members, cluster.kind);
+  const placement = placementOf(members, cluster.kind, profile);
 
   const baseType = mode(members.map((t) => t.baseType), (v) => v ?? '') ?? null;
   const attributes = members.length
@@ -76,8 +87,12 @@ function conventionFor(
       ? {
           file: regFile,
           callPattern: interfacePattern
-            ? `Add${lifetime}<${interfacePattern}, ${classPattern}>()`
-            : `Add${lifetime}<${classPattern}>()`,
+            ? fill(profile.templates.registration.withInterface, {
+                Lifetime: lifetime,
+                Interface: interfacePattern,
+                Class: classPattern,
+              })
+            : fill(profile.templates.registration.classOnly, { Lifetime: lifetime, Class: classPattern }),
         }
       : null;
 
@@ -85,9 +100,9 @@ function conventionFor(
     kind: cluster.kind,
     role: layer?.role ?? 'other',
     source: 'detected',
-    naming: { classPattern, interfacePattern, filePattern: `${classPattern}.cs` },
+    naming: { classPattern, interfacePattern, filePattern: fill(profile.templates.file, { Name: classPattern }) },
     placement,
-    interfacePlacement: interfaces.length > 0 && cluster.implementationIds.length > 0 ? placementOf(interfaces, cluster.kind) : null,
+    interfacePlacement: interfaces.length > 0 && cluster.implementationIds.length > 0 ? placementOf(interfaces, cluster.kind, profile) : null,
     shape: {
       baseType,
       attributes,
@@ -100,11 +115,16 @@ function conventionFor(
   };
 }
 
-export function inferConventions(facts: FactsDocument, now: Date): Conventions {
+export function inferConventions(
+  facts: FactsDocument,
+  now: Date,
+  resolved: ResolvedProfile = resolveProfile(facts.language, []),
+): Conventions {
+  const profile = resolved.value ?? CSHARP_PROFILE;
   const types = new Map(facts.types.map((t) => [t.id, t]));
-  const clusters = clusterTypes(facts);
-  const layers = orderLayers(facts, buildTypeGraph(facts), clusters);
-  const slices = detectSlices(facts, clusters, layers);
+  const clusters = clusterTypes(facts, profile);
+  const layers = orderLayers(facts, buildTypeGraph(facts), clusters, profile);
+  const slices = detectSlices(facts, clusters, layers, profile);
   const template = deriveSliceTemplate(slices, clusters, layers);
   const layerOf = new Map(layers.map((l) => [l.kind, l]));
   const order = new Map(layers.map((l, i) => [l.kind, i]));
@@ -113,9 +133,11 @@ export function inferConventions(facts: FactsDocument, now: Date): Conventions {
     schemaVersion: 1,
     generatedAt: now.toISOString(),
     solutionPath: facts.solutionPath,
+    language: facts.language,
+    profile: resolved,
     layers,
     components: clusters
-      .map((c) => conventionFor(c, layerOf.get(c.kind), types, facts))
+      .map((c) => conventionFor(c, layerOf.get(c.kind), types, facts, profile))
       .sort((a, b) => (order.get(a.kind) ?? 0) - (order.get(b.kind) ?? 0)),
     sliceTemplate: template ? { ...template, source: 'detected' } : null,
   };

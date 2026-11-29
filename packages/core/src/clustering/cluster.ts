@@ -1,4 +1,5 @@
 import type { FactsDocument, TypeFact } from '../facts/schema.js';
+import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 import { normalizeStem, splitSuffix } from '../naming.js';
 
 export interface Cluster {
@@ -14,10 +15,10 @@ function isModelShape(t: TypeFact): boolean {
   return (t.kind === 'class' || t.kind === 'record') && t.methods.length === 0 && t.properties.length > 0;
 }
 
-export function clusterTypes(facts: FactsDocument): Cluster[] {
+export function clusterTypes(facts: FactsDocument, profile: Profile = CSHARP_PROFILE): Cluster[] {
   const bySuffix = new Map<string, { type: TypeFact; stem: string }[]>();
   for (const t of facts.types) {
-    const split = splitSuffix(t.name, t.kind === 'interface');
+    const split = splitSuffix(t.name, t.kind === 'interface', profile);
     if (!split) continue;
     bySuffix.set(split.suffix, [...(bySuffix.get(split.suffix) ?? []), { type: t, stem: split.stem }]);
   }

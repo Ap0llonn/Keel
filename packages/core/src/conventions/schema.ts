@@ -1,4 +1,5 @@
 import type { Lifetime } from '../facts/schema.js';
+import type { ResolvedProfile } from '../profiles/resolve.js';
 import type { Layer, Role } from '../layers/orderLayers.js';
 import type { SliceTemplate } from '../slices/detectSlices.js';
 
@@ -34,6 +35,9 @@ export interface Conventions {
   schemaVersion: 1;
   generatedAt: string;
   solutionPath: string;
+  /** Absent in files written before language profiles; read as C#. */
+  language?: string;
+  profile?: ResolvedProfile;
   layers: Layer[];
   components: ComponentConvention[];
   sliceTemplate: (SliceTemplate & { source: Source }) | null;

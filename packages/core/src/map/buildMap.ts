@@ -3,6 +3,7 @@ import { clusterTypes } from '../clustering/cluster.js';
 import type { Conventions } from '../conventions/schema.js';
 import { buildTypeGraph } from '../graph/buildGraph.js';
 import type { Layer } from '../layers/orderLayers.js';
+import { profileOf } from '../profiles/profileOf.js';
 import { detectSlices } from '../slices/detectSlices.js';
 
 export const OTHER_ROW = 'Other';
@@ -44,8 +45,9 @@ export interface ArchitectureMap {
 
 export function buildArchitectureMap(facts: FactsDocument, conventions: Conventions): ArchitectureMap {
   const graph = buildTypeGraph(facts);
-  const clusters = clusterTypes(facts);
-  const slices = detectSlices(facts, clusters, conventions.layers);
+  const profile = profileOf(conventions);
+  const clusters = clusterTypes(facts, profile);
+  const slices = detectSlices(facts, clusters, conventions.layers, profile);
 
   const kindOf = new Map<string, string>();
   for (const c of clusters) for (const id of c.memberIds) kindOf.set(id, c.kind);
@@ -101,7 +103,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
     schemaVersion: MAP_SCHEMA_VERSION,
     generatedAt: conventions.generatedAt,
     solutionPath: conventions.solutionPath,
-    diagnostics: facts.diagnostics,
+    diagnostics: [...facts.diagnostics, ...(conventions.profile?.warnings ?? []).map((w) => `Profile: ${w}`)],
     lanes: conventions.layers,
     rows,
     nodes,

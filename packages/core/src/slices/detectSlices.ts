@@ -2,6 +2,7 @@ import type { FactsDocument } from '../facts/schema.js';
 import type { Cluster } from '../clustering/cluster.js';
 import { MODEL_KIND } from '../clustering/cluster.js';
 import type { Layer } from '../layers/orderLayers.js';
+import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 import { isPluralStem, normalizeStem, splitSuffix } from '../naming.js';
 
 export interface DetectedSlice {
@@ -20,12 +21,17 @@ export interface SliceTemplate {
 }
 
 /** Stem of a clustered type: suffix-split stem, or whole name for Model members. */
-export function stemOf(name: string, isInterface: boolean, kind: string): string {
+export function stemOf(name: string, isInterface: boolean, kind: string, profile: Profile = CSHARP_PROFILE): string {
   if (kind === MODEL_KIND) return name;
-  return splitSuffix(name, isInterface)?.stem ?? name;
+  return splitSuffix(name, isInterface, profile)?.stem ?? name;
 }
 
-export function detectSlices(facts: FactsDocument, clusters: Cluster[], layers: Layer[]): DetectedSlice[] {
+export function detectSlices(
+  facts: FactsDocument,
+  clusters: Cluster[],
+  layers: Layer[],
+  profile: Profile = CSHARP_PROFILE,
+): DetectedSlice[] {
   const types = new Map(facts.types.map((t) => [t.id, t]));
   const roleOf = new Map(layers.map((l) => [l.kind, l.role]));
 
@@ -34,7 +40,7 @@ export function detectSlices(facts: FactsDocument, clusters: Cluster[], layers: 
     for (const id of c.memberIds) {
       const t = types.get(id);
       if (!t) continue;
-      const stem = stemOf(t.name, t.kind === 'interface', c.kind);
+      const stem = stemOf(t.name, t.kind === 'interface', c.kind, profile);
       const key = normalizeStem(stem);
       const g = groups.get(key) ?? { stems: [] as string[], byKind: new Map<string, string[]>() };
       g.stems.push(stem);

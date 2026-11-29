@@ -1,11 +1,30 @@
-/** Split a PascalCase type name into stem + last-word suffix. */
+import { CSHARP_PROFILE, type Profile } from './profiles/schema.js';
+
+/** Strip the profile's interface prefix/suffix (e.g. the `I` of `I{Name}`) from an interface name. */
+function stripInterfaceAffixes(name: string, template: string | null): string {
+  const m = template === null ? null : /^(.*)\{Name\}(.*)$/.exec(template);
+  if (!m) return name;
+  const [, prefix = '', suffix = ''] = m;
+  let out = name;
+  if (prefix && out.startsWith(prefix) && /[A-Z]/.test(out.charAt(prefix.length))) out = out.slice(prefix.length);
+  if (suffix && out.endsWith(suffix)) out = out.slice(0, out.length - suffix.length);
+  return out;
+}
+
+/** Split a type name into stem + last-word suffix, by the profile's word style. */
 export function splitSuffix(
   typeName: string,
   isInterface: boolean,
+  profile: Profile = CSHARP_PROFILE,
 ): { stem: string; suffix: string } | null {
   if (typeName.includes('`')) return null;
-  let name = typeName;
-  if (isInterface && /^I[A-Z]/.test(name)) name = name.slice(1);
+  const name = isInterface ? stripInterfaceAffixes(typeName, profile.templates.interface) : typeName;
+  if (profile.naming.wordStyle === 'snake') {
+    const words = name.split('_').filter(Boolean);
+    if (words.length < 2) return null;
+    const suffix = words[words.length - 1]!;
+    return { stem: name.slice(0, name.length - suffix.length - 1), suffix };
+  }
   const words = name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+/g) ?? [];
   if (words.length < 2) return null;
   const suffix = words[words.length - 1]!;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { inferConventions, mergeConventions, type Conventions } from '../src/index.js';
+import {
+  CSHARP_PROFILE, inferConventions, mergeConventions, profileOf, type Conventions, type Profile,
+} from '../src/index.js';
 import { chainFacts, m } from './fixtures.js';
 import { makeFacts, makeType } from './helpers.js';
 
@@ -104,5 +106,40 @@ describe('interface placement', () => {
       namespacePattern: 'CleanApi.Application.Abstractions',
     });
     expect(byKind(conv, 'Controller').interfacePlacement).toBeNull();
+  });
+});
+
+const withTemplates = (t: Partial<Profile['templates']>): Profile => ({
+  ...CSHARP_PROFILE, templates: { ...CSHARP_PROFILE.templates, ...t },
+});
+
+describe('profile-driven conventions', () => {
+  it('builds patterns from the profile templates', () => {
+    const p = withTemplates({
+      file: '{Name}.kt',
+      interface: 'I{Name}',
+      registration: { withInterface: 'bind<{Interface}, {Class}>({Lifetime})', classOnly: 'bind<{Class}>({Lifetime})' },
+    });
+    const s = byKind(inferConventions(chainFacts(), now, { value: p, sources: [], warnings: [] }), 'Supervisor');
+    expect(s.naming.filePattern).toBe('{Name}Supervisor.kt');
+    expect(s.registration!.callPattern.startsWith('bind<I{Name}Supervisor')).toBe(true);
+  });
+
+  it('has no interface patterns when the profile has no interface template', () => {
+    const c = inferConventions(chainFacts(), now, { value: withTemplates({ interface: null }), sources: [], warnings: [] });
+    expect(c.components.every((x) => x.naming.interfacePattern === null)).toBe(true);
+  });
+
+  it('records the language and resolved profile', () => {
+    expect(conv.language).toBe('csharp');
+    expect(conv.profile).toEqual({ value: CSHARP_PROFILE, sources: [], warnings: [] });
+  });
+
+  it('takes language and profile from the fresh result when merging an old file', () => {
+    const { language: _l, profile: _p, ...old } = conv;
+    const merged = mergeConventions(old, conv);
+    expect(merged.language).toBe('csharp');
+    expect(merged.profile).toEqual(conv.profile);
+    expect(profileOf({})).toEqual(CSHARP_PROFILE);
   });
 });

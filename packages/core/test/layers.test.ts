@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTypeGraph, clusterTypes, orderLayers, type FactsDocument } from '../src/index.js';
+import { buildTypeGraph, clusterTypes, CSHARP_PROFILE, orderLayers, type FactsDocument } from '../src/index.js';
 import { chainFacts, m } from './fixtures.js';
 import { makeType } from './helpers.js';
 
@@ -76,5 +76,16 @@ describe('orderLayers performance', () => {
     const layers = layersOf(facts);
     expect(performance.now() - start).toBeLessThan(1000);
     expect(layers.every(([, , d]) => d !== null)).toBe(true);
+  });
+});
+
+describe('orderLayers with a profile', () => {
+  it('does not treat controllers as entries when the profile lists no entry detection', () => {
+    const f = chainFacts();
+    const profile = { ...CSHARP_PROFILE, detection: { entryAttributes: [], classEndpointKinds: [] } };
+    const layers = orderLayers(f, buildTypeGraph(f), clusterTypes(f), profile);
+    expect(layers.find((l) => l.kind === 'Controller')).toMatchObject({ role: 'other', depth: null });
+    expect(layers.some((l) => l.role === 'entry')).toBe(false);
+    expect(layers.map((l) => l.role)).not.toEqual(layersOf(f).map(([, r]) => r));
   });
 });
