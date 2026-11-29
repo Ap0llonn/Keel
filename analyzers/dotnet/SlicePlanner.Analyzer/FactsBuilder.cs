@@ -10,6 +10,10 @@ public static class FactsBuilder
         var compiled = new List<(Microsoft.CodeAnalysis.Project Project, Microsoft.CodeAnalysis.Compilation Compilation)>();
         foreach (var project in solution.Projects.Where(p => p.Language == "C#"))
         {
+            if (project.FilePath is { } csproj
+                && !File.Exists(Path.Combine(Path.GetDirectoryName(csproj)!, "obj", "project.assets.json")))
+                diagnostics = [.. diagnostics,
+                    $"Warning: {project.Name} has not been restored; run `dotnet restore` for complete results"];
             var compilation = await project.GetCompilationAsync();
             if (compilation is null) { diagnostics = [.. diagnostics, $"Warning: no compilation for {project.Name}"]; continue; }
             compiled.Add((project, compilation));
