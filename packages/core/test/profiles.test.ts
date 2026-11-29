@@ -110,4 +110,11 @@ describe('formatSignature', () => {
     expect(r.value?.templates.param).toBe('{Name}: {Type}');
     expect(formatSignature(m, r.value!)).toBe('Task<OrderDto?> GetAsync(id: int)');
   });
+
+  it('honours a methodSignature template override', () => {
+    const r = resolveProfile('csharp', [{
+      path: P, json: { templates: { methodSignature: '{Name}({Params}): {Return}', param: '{Name}: {Type}' } },
+    }]);
+    expect(formatSignature(m, r.value!)).toBe('GetAsync(id: int): Task<OrderDto?>');
+  });
 });

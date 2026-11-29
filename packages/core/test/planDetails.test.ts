@@ -96,4 +96,21 @@ describe('planDetails', () => {
     expect(targetFiles(plan, conventions)).toContain(t.file);
     expect(targetFiles(plan, conventions)).toContain(t.interfaceFile);
   });
+
+  it('uses the classOnly template without an interface, and no registration without a lifetime', () => {
+    const { map, conventions, plan } = fixture();
+    const noIface = {
+      ...conventions,
+      components: conventions.components.map((k) =>
+        k.kind === 'Supervisor' ? { ...k, naming: { ...k.naming, interfacePattern: null } } : k),
+    };
+    expect(comp(planDetails(plan, noIface, map, none), 'OrderSupervisor').registration!.line)
+      .toBe('AddScoped<OrderSupervisor>()');
+    const noLife = {
+      ...conventions,
+      components: conventions.components.map((k) =>
+        k.kind === 'Supervisor' ? { ...k, shape: { ...k.shape, lifetime: null } } : k),
+    };
+    expect(comp(planDetails(plan, noLife, map, none), 'OrderSupervisor').registration).toBeNull();
+  });
 });
