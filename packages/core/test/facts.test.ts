@@ -38,6 +38,11 @@ describe('parseFacts', () => {
     expect(parseFacts(rest).language).toBe('csharp');
   });
 
+  it('rejects a language id that is not lowercase alphanumeric/hyphen', () => {
+    expect(() => parseFacts(makeFacts({ language: 'C#' }))).toThrow(FactsValidationError);
+    expect(() => parseFacts(makeFacts({ language: '../x' }))).toThrow(FactsValidationError);
+  });
+
   it('keeps an explicit language', () => {
     expect(parseFacts(makeFacts({ language: 'kotlin' })).language).toBe('kotlin');
   });

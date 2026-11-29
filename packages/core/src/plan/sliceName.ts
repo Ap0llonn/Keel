@@ -12,9 +12,12 @@ export function assertSliceNameAvailable(
   slice: string, map: ArchitectureMap, otherPlans: Plan[], profile: Profile = CSHARP_PROFILE,
 ): void {
   if (!isIdentifier(slice, profile) || !/[A-Za-z0-9]/.test(slice)) {
-    throw new PlanEditError(`"${slice}" is not a valid slice name; use letters, digits and underscores, not starting with a digit.`);
+    throw new PlanEditError(`"${slice}" is not a valid slice name in ${profile.displayName}.`);
   }
   const slug = sliceSlug(slice);
+  if (!/^[a-z0-9-]+$/.test(slug)) {
+    throw new PlanEditError(`"${slice}" can't be used as a slice name: its file name would be "${slug}.json"; use letters and digits.`);
+  }
   const row = map.rows.find((r) => sliceSlug(r.name) === slug);
   if (row) {
     throw new PlanEditError(row.name === slice

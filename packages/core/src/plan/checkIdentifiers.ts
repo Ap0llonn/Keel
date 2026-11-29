@@ -8,7 +8,7 @@ import { isIdentifier, type Plan } from './schema.js';
 export function checkPlanIdentifiers(plan: Plan, profile: Profile): string[] {
   const problems: string[] = [];
   const check = (what: string, name: string) => {
-    if (!isIdentifier(name, profile)) problems.push(`${what} "${name}" is not a valid identifier`);
+    if (!isIdentifier(name, profile)) problems.push(`${what} "${name}" is not a valid identifier in ${profile.displayName}`);
   };
   check('slice name', plan.slice);
   for (const c of plan.components) {

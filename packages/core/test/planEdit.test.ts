@@ -50,6 +50,13 @@ describe('plan edits', () => {
       .toThrow(PlanEditError);
   });
 
+  it('words identifier errors with the language and rejects slice names with unsafe file names', () => {
+    const { ctx, plan } = fixture();
+    expect(() => renameSlice(plan, '9x', ctx)).toThrow('"9x" is not a valid slice name in C#.');
+    const ts = { ...ctx, conventions: withProfile(ctx.conventions, tsProfile) };
+    expect(() => renameSlice(plan, '$Order', ts)).toThrow(/can't be used as a slice name.*"\$order\.json"/);
+  });
+
   it('refuses a slice name whose file name would clash with a plan or a map row', () => {
     const { ctx, plan } = fixture();
     expect(() => renameSlice(plan, 'In_voice', { ...ctx, otherPlans: [{ ...plan, slice: 'InVoice' }] }))

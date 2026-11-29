@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  CRUD_OPS, PlanEditError, createSlicePlan,
+  CRUD_OPS, PlanEditError, createSlicePlan, profileOf,
   type ArchitectureMap, type Conventions, type CrudOp, type Plan,
 } from '@slice-planner/core';
 
@@ -42,6 +42,7 @@ export function NewSliceDialog({ map, conventions, plans, onCreate, onClose }: P
     }
   }, [name, ops, map, conventions, plans]);
 
+  const profile = profileOf(conventions);
   const template = conventions.sliceTemplate?.steps ?? [];
   const error = result && 'error' in result ? result.error : null;
 
@@ -65,7 +66,7 @@ export function NewSliceDialog({ map, conventions, plans, onCreate, onClose }: P
         />
         {error
           ? <p id={`${id}-error`} className="field-error" role="alert">{error}</p>
-          : <p id={`${id}-help`} className="hint">A C# identifier in PascalCase, singular (Order, not Orders).</p>}
+          : <p id={`${id}-help`} className="hint">A {profile.displayName} identifier{profile.naming.wordStyle === 'pascal' ? ' in PascalCase' : ''}, singular (Order, not Orders).</p>}
 
         <fieldset className="ops">
           <legend className="field-label">Operations</legend>

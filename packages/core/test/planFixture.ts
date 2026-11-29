@@ -42,7 +42,6 @@ export function setup(extraTypes: TypeFact[] = []) {
   return { map: buildArchitectureMap(facts, conventions), conventions };
 }
 
-
 /** A TypeScript-flavoured profile: Promise wrapping with no method suffix, `T[]` lists, `$` identifiers. */
 export const tsProfile: Profile = {
   ...CSHARP_PROFILE,

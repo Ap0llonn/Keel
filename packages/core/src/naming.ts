@@ -23,7 +23,7 @@ export function splitSuffix(
     const words = name.split('_').filter(Boolean);
     if (words.length < 2) return null;
     const suffix = words[words.length - 1]!;
-    return { stem: name.slice(0, name.length - suffix.length - 1), suffix };
+    return { stem: words.slice(0, -1).join('_'), suffix };
   }
   const words = name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+/g) ?? [];
   if (words.length < 2) return null;

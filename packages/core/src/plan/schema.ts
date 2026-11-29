@@ -32,7 +32,7 @@ export class PlanValidationError extends Error {
 
 /** Whether `s` is a valid identifier in the profile's language. */
 export function isIdentifier(s: string, profile: Profile = CSHARP_PROFILE): boolean {
-  return new RegExp(profile.naming.identifier).test(s);
+  return new RegExp(`^(?:${profile.naming.identifier})$`).test(s);
 }
 
 /** 'OrderItem' -> 'order-item', 'HTTPLog' -> 'http-log'. */
@@ -47,8 +47,8 @@ export function sliceSlug(slice: string): string {
 }
 
 /** Shape only: plan files load for any language; `checkPlanIdentifiers` applies the language's rule. */
-const looseName = (s: string) => s.length > 0 && !/\s/.test(s);
 const IdentifierSchema = z.string().min(1).regex(/^\S+$/, { message: 'must be a non-empty name without whitespace' });
+const looseName = (s: string) => IdentifierSchema.safeParse(s).success;
 
 const NamedTypeSchema = z.object({ name: IdentifierSchema, type: z.string().min(1) }).strict();
 

@@ -55,9 +55,22 @@ describe('resolveProfile', () => {
     expect(r.warnings.join('\n')).toContain('.planner/profiles/kotlin.json');
   });
 
+  it('names the root when a file is not an object', () => {
+    const r = resolveProfile('csharp', [{ path: P, json: [] }]);
+    expect(r.warnings.some((w) => w.includes('(root)'))).toBe(true);
+    expect(r.warnings.some((w) => /: : /.test(w))).toBe(false);
+  });
+
+  it('omits "Missing or invalid" when no layer contributed', () => {
+    const w = resolveProfile('kotlin', []).warnings.join('\n');
+    expect(w).toContain('for the format).');
+    expect(w).not.toContain('Missing or invalid');
+  });
+
   it('returns null for an incomplete new language, listing missing fields', () => {
     const r = resolveProfile('kotlin', [{ path: 'k.json', json: { templates: { file: '{Name}.kt' } } }]);
     expect(r.value).toBeNull();
+    expect(r.warnings.join('\n')).toContain('Missing or invalid');
     expect(r.warnings.join('\n')).toContain('naming');
   });
 

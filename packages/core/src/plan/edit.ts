@@ -31,7 +31,8 @@ function requireComponent(plan: Plan, id: string): PlanComponent {
 }
 
 function requireIdentifier(name: string, what: string, ctx: EditContext): void {
-  if (!isIdentifier(name, profileOf(ctx.conventions))) throw new PlanEditError(`"${name}" is not a valid ${what}; use letters, digits and underscores, not starting with a digit.`);
+  const profile = profileOf(ctx.conventions);
+  if (!isIdentifier(name, profile)) throw new PlanEditError(`"${name}" is not a valid ${what} in ${profile.displayName}.`);
 }
 
 function mapComponent(plan: Plan, id: string, f: (c: PlanComponent) => PlanComponent): PlanComponent[] {

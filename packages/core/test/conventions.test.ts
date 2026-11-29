@@ -141,5 +141,7 @@ describe('profile-driven conventions', () => {
     expect(merged.language).toBe('csharp');
     expect(merged.profile).toEqual(conv.profile);
     expect(profileOf({})).toEqual(CSHARP_PROFILE);
+    const damaged = { profile: { value: { language: 'csharp' }, sources: [], warnings: [] } } as unknown as Conventions;
+    expect(profileOf(damaged)).toEqual(CSHARP_PROFILE);
   });
 });

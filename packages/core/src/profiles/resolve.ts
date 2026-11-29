@@ -35,7 +35,7 @@ export function resolveProfile(language: string, layers: ProfileLayer[]): Resolv
     const parsed = ProfileOverrideSchema.safeParse(layer.json);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
-        warnings.push(`${layer.path}: ${issue.path.join('.')}: ${issue.message}`);
+        warnings.push(`${layer.path}: ${issue.path.join('.') || '(root)'}: ${issue.message}`);
       }
       continue;
     }
@@ -52,7 +52,7 @@ export function resolveProfile(language: string, layers: ProfileLayer[]): Resolv
 
   const missing = final.error.issues.map((i) => i.path.join('.') || '(root)').join(', ');
   warnings.push(
-    `No profile for "${language}": add .planner/profiles/${language}.json (see slice-planner profile show --language csharp for the format). Missing or invalid: ${missing}`,
+    `No profile for "${language}": add .planner/profiles/${language}.json (see slice-planner profile show --language csharp for the format).${sources.length > 0 ? ` Missing or invalid: ${missing}` : ''}`,
   );
   return { value: null, sources, warnings };
 }

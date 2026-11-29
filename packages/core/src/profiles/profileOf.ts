@@ -1,7 +1,10 @@
 import type { Conventions } from '../conventions/schema.js';
-import { CSHARP_PROFILE, type Profile } from './schema.js';
+import { CSHARP_PROFILE, ProfileSchema, type Profile } from './schema.js';
 
-/** The profile a conventions file was inferred with; older files without one read as C#. */
+/** The profile a conventions file was inferred with; older or damaged files read as C#. */
 export function profileOf(conventions: Pick<Conventions, 'profile'>): Profile {
-  return conventions.profile?.value ?? CSHARP_PROFILE;
+  const value = conventions.profile?.value;
+  if (value === undefined || value === null) return CSHARP_PROFILE;
+  const parsed = ProfileSchema.safeParse(value);
+  return parsed.success ? parsed.data : CSHARP_PROFILE;
 }

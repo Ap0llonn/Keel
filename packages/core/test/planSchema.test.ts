@@ -163,6 +163,14 @@ describe('serializePlan', () => {
   });
 });
 
+describe('isIdentifier anchoring', () => {
+  it('anchors an unanchored profile pattern', () => {
+    const p = { ...CSHARP_PROFILE, naming: { ...CSHARP_PROFILE.naming, identifier: '[A-Za-z_]\\w*' } };
+    expect(isIdentifier('abc', p)).toBe(true);
+    expect(isIdentifier('a b', p)).toBe(false);
+  });
+});
+
 describe('loose plan schema and checkPlanIdentifiers', () => {
   const named = (name: string): Plan => {
     const plan = validPlan();
@@ -177,13 +185,13 @@ describe('loose plan schema and checkPlanIdentifiers', () => {
   });
 
   it('checks every name against the profile', () => {
-    expect(checkPlanIdentifiers(named('$Order'), CSHARP_PROFILE)).toEqual(['component name "$Order" is not a valid identifier']);
+    expect(checkPlanIdentifiers(named('$Order'), CSHARP_PROFILE)).toEqual(['component name "$Order" is not a valid identifier in C#']);
     expect(checkPlanIdentifiers(named('$Order'), tsProfile)).toEqual([]);
     const plan = validPlan();
     plan.components[0]!.methods[0]!.params[0]!.name = '1st';
     plan.components[0]!.properties = [{ name: 'a-b', type: 'int' }];
     expect(checkPlanIdentifiers(plan, CSHARP_PROFILE)).toEqual([
-      'parameter name "1st" is not a valid identifier', 'property name "a-b" is not a valid identifier',
+      'parameter name "1st" is not a valid identifier in C#', 'property name "a-b" is not a valid identifier in C#',
     ]);
   });
 });

@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PlanEditError, buildArchitectureMap, createSlicePlan, inferConventions, inferOperationNaming,
+  CSHARP_PROFILE, PlanEditError, buildArchitectureMap, classifyOperation, createSlicePlan, inferConventions, inferOperationNaming,
   parsePlan, pluralize, substituteStem, type MethodFact, type Plan, type TypeFact,
 } from '../src/index.js';
 import { chainFacts } from './fixtures.js';
 import { tsProfile, withProfile } from './planFixture.js';
-import { CSHARP_PROFILE, classifyOperation } from '../src/index.js';
 
 const now = new Date('2026-11-29T12:00:00Z');
 

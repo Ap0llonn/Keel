@@ -34,6 +34,11 @@ describe('normalizeStem / isPluralStem', () => {
     const p: Profile = { ...CSHARP_PROFILE, templates: { ...CSHARP_PROFILE.templates, interface: null } };
     expect(splitSuffix('IUserRepository', true, p)).toEqual({ stem: 'IUser', suffix: 'Repository' });
   });
+  it('drops stray underscores from the snake_case stem', () => {
+    const p: Profile = { ...CSHARP_PROFILE, naming: { ...CSHARP_PROFILE.naming, wordStyle: 'snake' } };
+    expect(splitSuffix('order_service_', false, p)).toEqual({ stem: 'order', suffix: 'service' });
+    expect(splitSuffix('order__service', false, p)).toEqual({ stem: 'order', suffix: 'service' });
+  });
   it('splits snake_case names', () => {
     const p: Profile = { ...CSHARP_PROFILE, naming: { ...CSHARP_PROFILE.naming, wordStyle: 'snake' } };
     expect(splitSuffix('order_repository', false, p)).toEqual({ stem: 'order', suffix: 'repository' });
