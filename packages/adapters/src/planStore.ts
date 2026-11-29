@@ -7,16 +7,29 @@ export const plansDir = (repoRoot: string) => join(repoRoot, '.planner', 'plans'
 const SLUG = /^[a-z0-9-]+$/;
 const hashOf = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
 
+/** `changed`: the file holds another version of the plan; `invalid`: the file exists but cannot be read as this plan. */
+export type PlanConflictReason = 'changed' | 'invalid';
+
 export class PlanConflictError extends Error {
+  public readonly reason: PlanConflictReason;
   constructor(public readonly current: StoredPlan | null) {
-    super('The plan changed on disk since it was loaded.');
+    super(current ? 'The plan changed on disk since it was loaded.' : 'The plan file on disk cannot be read.');
     this.name = 'PlanConflictError';
+    this.reason = current ? 'changed' : 'invalid';
   }
 }
 
 function assertSlug(slug: string) {
   if (!SLUG.test(slug)) throw new Error(`Invalid plan slug "${slug}".`);
   return slug;
+}
+
+/** Parses a plan file; throws when it is invalid or belongs to another slice than its file name says. */
+function parseStored(file: string, bytes: string): StoredPlan {
+  const plan = parsePlan(JSON.parse(bytes));
+  const expected = `${sliceSlug(plan.slice)}.json`;
+  if (expected !== file) throw new Error(`file name must be ${expected}`);
+  return { plan, hash: hashOf(bytes) };
 }
 
 async function readStored(repoRoot: string, slug: string): Promise<StoredPlan | null> {
@@ -26,10 +39,10 @@ async function readStored(repoRoot: string, slug: string): Promise<StoredPlan | 
   } catch {
     return null;
   }
-  return { plan: parsePlan(JSON.parse(bytes)), hash: hashOf(bytes) };
+  return parseStored(`${slug}.json`, bytes);
 }
 
-/** Every `.planner/plans/*.json`; files that fail to parse are reported, never thrown. */
+/** Every `.planner/plans/*.json`; files that fail to parse or are misnamed are reported, never thrown. */
 export async function listPlans(repoRoot: string) {
   const plans: StoredPlan[] = [];
   const errors: { file: string; message: string }[] = [];
@@ -41,8 +54,7 @@ export async function listPlans(repoRoot: string) {
   }
   for (const file of names) {
     try {
-      const bytes = await readFile(join(plansDir(repoRoot), file), 'utf8');
-      plans.push({ plan: parsePlan(JSON.parse(bytes)), hash: hashOf(bytes) });
+      plans.push(parseStored(file, await readFile(join(plansDir(repoRoot), file), 'utf8')));
     } catch (e) {
       errors.push({ file, message: e instanceof Error ? e.message : String(e) });
     }

@@ -87,7 +87,14 @@ describe('/api/plans', () => {
     expect(conflict.status).toBe(409);
     const cbody = await conflict.json();
     expect(cbody.current).toEqual(stored);
+    expect(cbody.reason).toBe('changed');
     expect(cbody.error).toBeTruthy();
+
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(join(repoRoot, '.planner', 'plans', 'order.json'), '{broken');
+    const invalid = await put('order', { plan: plan('Order', 'b'), baseHash: stored.hash });
+    expect(invalid.status).toBe(409);
+    expect(await invalid.json()).toMatchObject({ current: null, reason: 'invalid' });
 
     expect((await put('order', { plan: plan('Order', 'b'), baseHash: 'stale' }, '?force=1')).status).toBe(200);
 

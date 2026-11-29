@@ -92,7 +92,7 @@ export async function handlePlanRoute(
     });
     return json(res, 200, stored);
   } catch (e) {
-    if (e instanceof PlanConflictError) return json(res, 409, { error: e.message, current: e.current });
+    if (e instanceof PlanConflictError) return json(res, 409, { error: e.message, current: e.current, reason: e.reason });
     throw e;
   }
 }

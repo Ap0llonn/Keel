@@ -35,6 +35,30 @@ describe('planStore', () => {
     const err = await savePlan(dir, plan('Order', 'x'), { baseHash: 'stale' }).catch((e) => e);
     expect(err).toBeInstanceOf(PlanConflictError);
     expect(err.current).toEqual(first);
+    expect(err.reason).toBe('changed');
+  });
+
+  it('conflicts with reason invalid when the file exists but cannot be read', async () => {
+    const dir = await repo();
+    await savePlan(dir, plan('Order'), { baseHash: null });
+    await writeFile(file(dir, 'order'), '{not json');
+    const err = await savePlan(dir, plan('Order'), { baseHash: 'stale' }).catch((e) => e);
+    expect(err).toBeInstanceOf(PlanConflictError);
+    expect(err.current).toBeNull();
+    expect(err.reason).toBe('invalid');
+  });
+
+  it('rejects a valid plan stored under another slice\'s file name', async () => {
+    const dir = await repo();
+    const stored = await savePlan(dir, plan('Invoice'), { baseHash: null });
+    await writeFile(file(dir, 'order'), await readFile(file(dir, 'invoice'), 'utf8'));
+    const { plans, errors } = await listPlans(dir);
+    expect(plans).toEqual([stored]);
+    expect(errors).toEqual([{ file: 'order.json', message: 'file name must be invoice.json' }]);
+    // A save to order.json sees an unreadable file, not a plan it could overwrite as "Invoice".
+    const err = await savePlan(dir, plan('Order'), { baseHash: null }).catch((e) => e);
+    expect(err).toBeInstanceOf(PlanConflictError);
+    expect(err).toMatchObject({ current: null, reason: 'invalid' });
   });
 
   it('conflicts when baseHash is null but the file exists', async () => {
