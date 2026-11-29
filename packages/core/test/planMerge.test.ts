@@ -61,4 +61,17 @@ describe('mergePlansIntoMap', () => {
     expect(f.edges.every((e) => f.nodes.some((n) => n.id === e.from) && f.nodes.some((n) => n.id === e.to))).toBe(true);
     expect(f.edges.some((e) => e.kind === 'planned')).toBe(true);
   });
+
+  it('lists plan rows by name, so an empty plan keeps its row, also in focus', () => {
+    const { map, conventions, plan } = fixture();
+    const empty: Plan = { ...plan, slice: 'Invoice', components: [], connections: [] };
+    const pm = mergePlansIntoMap(map, [plan, empty], conventions);
+    expect(pm.plannedRows).toEqual([{ name: 'Invoice', slug: 'invoice' }, { name: 'Order', slug: 'order' }]);
+    expect(pm.rows.map((r) => r.name)).toContain('Invoice');
+    expect(pm.nodes.some((n) => n.row === 'Invoice')).toBe(false);
+    const f = focusMap(pm, 'invoice');
+    expect(f.rows.map((r) => r.name)).toEqual(['Invoice']);
+    expect(f.plannedRows).toEqual([{ name: 'Invoice', slug: 'invoice' }]);
+    expect(f.nodes).toEqual([]);
+  });
 });

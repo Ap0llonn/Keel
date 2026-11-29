@@ -16,6 +16,8 @@ export interface PlanningEdge { from: string; to: string; kind: MapEdge['kind'] 
 export interface PlanningMap extends Omit<ArchitectureMap, 'nodes' | 'edges'> {
   nodes: PlanningNode[];
   edges: PlanningEdge[];
+  /** The rows holding a plan, by row name, including plans with no component yet. */
+  plannedRows: { name: string; slug: string }[];
 }
 
 export const plannedNodeId = (slug: string, componentId: string): string => `plan:${slug}:${componentId}`;
@@ -28,6 +30,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
   for (const n of map.nodes) nodes.set(n.id, { ...n, planned: null, plannedMethodCount: 0, missing: false });
   const edges: PlanningEdge[] = [...map.edges];
   const planRows: { name: string }[] = [];
+  const plannedRows: { name: string; slug: string }[] = [];
 
   const ensureExisting = (id: string, row: string): PlanningNode => {
     let node = nodes.get(id);
@@ -46,6 +49,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
     if (!map.rows.some((r) => r.name === plan.slice) && !planRows.some((r) => r.name === plan.slice)) {
       planRows.push({ name: plan.slice });
     }
+    plannedRows.push({ name: plan.slice, slug });
     const endpoint = new Map<string, string>();
     for (const c of plan.components) {
       if (c.origin === 'new') {
@@ -75,12 +79,15 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
   const rows = [...map.rows];
   const otherAt = rows.findIndex((r) => r.name === OTHER_ROW);
   rows.splice(otherAt === -1 ? rows.length : otherAt, 0, ...planRows);
-  return { ...map, rows, nodes: [...nodes.values()], edges };
+  return { ...map, rows, nodes: [...nodes.values()], edges, plannedRows };
 }
 
 /** Only one plan: its row, the existing nodes it connects to or plans methods on, and the edges between them. */
 export function focusMap(pm: PlanningMap, slug: string): PlanningMap {
-  const ownRow = new Set(pm.nodes.filter((n) => n.planned?.slug === slug).map((n) => n.row));
+  const ownRow = new Set([
+    ...pm.plannedRows.filter((r) => r.slug === slug).map((r) => r.name),
+    ...pm.nodes.filter((n) => n.planned?.slug === slug).map((n) => n.row),
+  ]);
   const ownIds = new Set(pm.nodes.filter((n) => n.planned?.slug === slug).map((n) => n.id));
   const keep = new Set<string>();
   for (const n of pm.nodes) {
@@ -95,10 +102,12 @@ export function focusMap(pm: PlanningMap, slug: string): PlanningMap {
     }
   }
   const nodes = pm.nodes.filter((n) => keep.has(n.id));
-  const used = new Set(nodes.map((n) => n.row));
+  // The plan's own row stays even when empty, so its "+" slots remain reachable.
+  const used = new Set([...nodes.map((n) => n.row), ...ownRow]);
   return {
     ...pm,
     nodes,
+    plannedRows: pm.plannedRows.filter((r) => r.slug === slug),
     rows: pm.rows.filter((r) => used.has(r.name)),
     edges: pm.edges.filter((e) => keep.has(e.from) && keep.has(e.to)),
   };

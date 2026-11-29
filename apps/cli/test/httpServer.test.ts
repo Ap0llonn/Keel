@@ -14,10 +14,12 @@ const map: ArchitectureMap = {
 describe('createAppServer', () => {
   let base: string;
   let runs = 0;
+  let staticDir = '';
   const server = { close: () => {} } as { close: () => void };
 
   beforeAll(async () => {
     const dir = await mkdtemp(join(tmpdir(), 'sp-static-'));
+    staticDir = dir;
     await writeFile(join(dir, 'index.html'), '<html>index</html>');
     await writeFile(join(dir, 'app.js'), 'console.log(1)');
     const controller = new AnalysisController(async () => { runs++; return map; }, map);
@@ -61,6 +63,23 @@ describe('createAppServer', () => {
       });
     expect(await raw('/../package.json')).toMatch(/^HTTP\/1.1 404/);
     expect(await raw('/%2e%2e/package.json')).toMatch(/^HTTP\/1.1 404/);
+  });
+
+  it('serves the saved conventions, 404 when missing and 500 when broken', async () => {
+    const missing = await fetch(`${base}/api/conventions`);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: expect.stringMatching(/analysis/) });
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(join(staticDir, '.planner'), { recursive: true });
+    await writeFile(join(staticDir, '.planner', 'conventions.json'), '{nope');
+    const broken = await fetch(`${base}/api/conventions`);
+    expect(broken.status).toBe(500);
+    expect((await broken.json()).error).toMatch(/conventions\.json is not valid JSON/);
+    const conventions = { schemaVersion: 1, generatedAt: '', solutionPath: 'A.sln', layers: [], components: [], sliceTemplate: null };
+    await writeFile(join(staticDir, '.planner', 'conventions.json'), JSON.stringify(conventions));
+    const ok = await fetch(`${base}/api/conventions`);
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual(conventions);
   });
 
   it('returns 404 for unknown API routes', async () => {

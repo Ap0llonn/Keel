@@ -179,6 +179,16 @@ export function connect(plan: Plan, from: string, to: string, payload: string | 
   return touch(plan, ctx, { connections: [...plan.connections, { id, from: a, to: b, payload }] });
 }
 
+export function setConnectionPayload(plan: Plan, connectionId: string, payload: string | null, ctx: EditContext): Plan {
+  if (!plan.connections.some((k) => k.id === connectionId)) {
+    throw new PlanEditError(`There is no connection "${connectionId}" in this plan.`);
+  }
+  const value = payload === null || payload.trim() === '' ? null : payload.trim();
+  return touch(plan, ctx, {
+    connections: plan.connections.map((k) => (k.id === connectionId ? { ...k, payload: value } : k)),
+  });
+}
+
 export function disconnect(plan: Plan, connectionId: string, ctx: EditContext): Plan {
   if (!plan.connections.some((k) => k.id === connectionId)) {
     throw new PlanEditError(`There is no connection "${connectionId}" in this plan.`);

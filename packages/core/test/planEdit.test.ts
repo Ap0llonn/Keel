@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PlanEditError, addComponent, addMethod, canonicalTypeId, connect, createSlicePlan, disconnect, parsePlan,
-  planMethodOnExisting, removeComponent, removeMethod, renameComponent, renameSlice, setProperties, updateMethod,
+  planMethodOnExisting, removeComponent, removeMethod, renameComponent, renameSlice, setConnectionPayload, setProperties, updateMethod,
   type EditContext, type Plan,
 } from '../src/index.js';
 import { now, setup } from './planFixture.js';
@@ -134,6 +134,16 @@ describe('plan edits', () => {
     const k = plan.connections[0]!;
     expect(disconnect(plan, k.id, ctx).connections.some((x) => x.id === k.id)).toBe(false);
     expect(() => disconnect(plan, 'nope', ctx)).toThrow(PlanEditError);
+  });
+
+  it('sets and clears a connection payload', () => {
+    const { ctx, plan } = fixture();
+    const k = plan.connections[0]!;
+    const set = setConnectionPayload(plan, k.id, ' OrderDto ', ctx);
+    expect(set.connections.find((x) => x.id === k.id)!.payload).toBe('OrderDto');
+    expect(set.updatedAt).toBe(later.toISOString());
+    expect(setConnectionPayload(set, k.id, '  ', ctx).connections.find((x) => x.id === k.id)!.payload).toBeNull();
+    expect(() => setConnectionPayload(plan, 'nope', 'X', ctx)).toThrow(PlanEditError);
   });
 
   it('plans methods on an existing type, reusing its component', () => {

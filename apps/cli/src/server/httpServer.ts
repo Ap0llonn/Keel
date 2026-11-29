@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
+import { ConventionsFileError, readConventions } from '@slice-planner/adapters';
 import { handlePlanRoute } from './planRoutes.js';
 
 /** The UI sends this header on state-changing calls. */
@@ -88,6 +89,13 @@ export function createAppServer(o: { controller: AnalysisController; staticDir: 
       if (req.headers[APP_HEADER] !== '1') return json(res, 403, { error: 'Forbidden' });
       void o.controller.start();
       return json(res, 202, o.controller.state());
+    }
+    if (url === '/api/conventions' && req.method === 'GET') {
+      readConventions(o.repoRoot).then(
+        (c) => (c ? json(res, 200, c) : json(res, 404, { error: 'No conventions yet; run an analysis first.' })),
+        (e: unknown) => json(res, 500, { error: e instanceof ConventionsFileError ? e.message : 'Could not read the conventions' }),
+      );
+      return;
     }
     if (url === '/api/plans' || url.startsWith('/api/plans/')) {
       handlePlanRoute(req, res, { repoRoot: o.repoRoot, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
