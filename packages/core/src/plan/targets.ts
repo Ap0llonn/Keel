@@ -1,6 +1,6 @@
 import type { Conventions } from '../conventions/schema.js';
 import type { PlanComponent } from './schema.js';
-import { applyPattern } from './words.js';
+import { applyPattern, pluralize } from './words.js';
 
 export interface Targets {
   className: string;
@@ -12,10 +12,11 @@ export interface Targets {
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The stem a class name was built from, by reverse-matching it against the kind's class pattern. */
-function recoverStem(name: string, classPattern: string): string | null {
+/** The text a class name filled into the kind's class pattern, and whether it was the plural (`{Names}`). */
+function recoverStem(name: string, classPattern: string): { text: string; plural: boolean } | null {
   const source = escapeRegExp(classPattern).replace(/\\\{Names?\\\}/, '(.+)');
-  return new RegExp(`^${source}$`).exec(name)?.[1] ?? null;
+  const text = new RegExp(`^${source}$`).exec(name)?.[1];
+  return text === undefined ? null : { text, plural: classPattern.includes('{Names}') };
 }
 
 const join = (folder: string, file: string) => (folder ? `${folder}/${file}` : file);
@@ -33,7 +34,14 @@ export function deriveTargets(component: PlanComponent, conventions: Conventions
   let interfaceName: string | null = null;
   if (interfacePattern) {
     const recovered = recoverStem(className, classPattern);
-    interfaceName = recovered === null ? `I${className}` : interfacePattern.replace(/\{Names?\}/, recovered);
+    if (recovered === null) {
+      interfaceName = `I${className}`;
+    } else {
+      // {Names} gets the recovered plural; {Name} the component's stem, else the recovered text.
+      const singular = component.stem ?? recovered.text;
+      const plural = recovered.plural ? recovered.text : pluralize(singular);
+      interfaceName = interfacePattern.replace('{Names}', plural).replace('{Name}', singular);
+    }
   }
   const placement = convention.placement;
   const ifacePlacement = convention.interfacePlacement ?? placement;

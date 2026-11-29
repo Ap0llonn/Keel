@@ -37,3 +37,28 @@ describe('deriveTargets', () => {
     expect(deriveTargets(withExisting.components.find((c) => c.origin === 'existing')!, conventions)).toBeNull();
   });
 });
+
+describe('deriveTargets with plural patterns', () => {
+  const { map, conventions } = setup();
+  const withInterface = (interfacePattern: string) => ({
+    ...conventions,
+    components: conventions.components.map((c) => c.kind === 'Supervisor'
+      ? { ...c, naming: { ...c.naming, classPattern: '{Names}Service', interfacePattern } } : c),
+  });
+  const component = (conv: ReturnType<typeof withInterface>) => {
+    const plan = createSlicePlan({ slice: 'Order', ops: [], now }, map, conv, []);
+    return plan.components.find((c) => c.kind === 'Supervisor')!;
+  };
+
+  it('fills {Names} in the interface with the recovered plural', () => {
+    const conv = withInterface('I{Names}Service');
+    const c = component(conv);
+    expect(c.name).toBe('OrdersService');
+    expect(deriveTargets(c, conv)!.interfaceName).toBe('IOrdersService');
+  });
+
+  it('fills {Name} in the interface with the stem', () => {
+    const conv = withInterface('I{Name}Service');
+    expect(deriveTargets(component(conv), conv)!.interfaceName).toBe('IOrderService');
+  });
+});
