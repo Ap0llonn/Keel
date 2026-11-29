@@ -12,9 +12,10 @@ export interface AnalyzeResult {
 export async function analyze(repoRoot: string, opts: { solution?: string; now?: Date }): Promise<AnalyzeResult> {
   const root = resolve(repoRoot);
   const solutionPath = await resolveSolution(root, opts.solution);
+  const previous = await readConventions(root); // fail fast on a broken file, before the slow analysis
   const facts = await runDotnetAnalyzer({ solutionPath, repoRoot: root });
   const fresh = inferConventions(facts, opts.now ?? new Date());
-  const conventions = mergeConventions(await readConventions(root), fresh);
+  const conventions = mergeConventions(previous, fresh);
   const writtenPath = await writeConventions(root, conventions);
   return { conventions, writtenPath, diagnostics: facts.diagnostics };
 }

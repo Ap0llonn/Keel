@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { DotnetNotFoundError, runDotnetAnalyzer } from '../src/index.js';
+import { AnalyzerFailedError, DotnetNotFoundError, runDotnetAnalyzer } from '../src/index.js';
 import { hasDotnet } from './hasDotnet.js';
 
 const fixture = fileURLToPath(new URL('../../../fixtures/dotnet/CleanApi/', import.meta.url));
@@ -17,5 +17,40 @@ describe('runDotnetAnalyzer', () => {
     expect(facts.types.length).toBeGreaterThan(0);
     expect(facts.registrations).toHaveLength(4);
     expect(facts.solutionPath).toBe('CleanApi.sln');
+  }, 120_000);
+});
+
+describe('runDotnetAnalyzer environment', () => {
+  it.skipIf(!hasDotnet)('ignores a global.json pin in the analyzed repo', async () => {
+    const { cp, mkdtemp, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const repo = join(await mkdtemp(join(tmpdir(), 'sp-pin-')), 'CleanApi');
+    await cp(fixture, repo, { recursive: true });
+    await writeFile(join(repo, 'global.json'), '{ "sdk": { "version": "1.0.100" } }');
+    const previous = process.cwd();
+    process.chdir(repo); // users run slice-planner from inside their repo
+    try {
+      const error = await runDotnetAnalyzer({ solutionPath: join(repo, "CleanApi.sln"), repoRoot: repo }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).not.toBeInstanceOf(DotnetNotFoundError);
+    } finally {
+      process.chdir(previous);
+    }
+  }, 120_000);
+
+  it.skipIf(!hasDotnet)('includes build errors in AnalyzerFailedError', async () => {
+    const { mkdtemp, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const proj = await mkdtemp(join(tmpdir(), 'sp-broken-'));
+    await writeFile(join(proj, 'Broken.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>');
+    await writeFile(join(proj, 'Program.cs'), 'this is not C#');
+    const run = runDotnetAnalyzer({ solutionPath: 'x.sln', repoRoot: '.', analyzerProject: proj });
+    await expect(run).rejects.toBeInstanceOf(AnalyzerFailedError);
+    await expect(run).rejects.toThrow(/error CS/);
   }, 120_000);
 });

@@ -25,3 +25,21 @@ describe('conventionsStore', () => {
     expect(await readConventions(dir)).toBeNull();
   });
 });
+
+describe('conventionsStore validation', () => {
+  it('names the file when it is not valid JSON', async () => {
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const dir = await mkdtemp(join(tmpdir(), 'sp-'));
+    await mkdir(join(dir, '.planner'));
+    await writeFile(join(dir, '.planner', 'conventions.json'), '{ "components": [ , ] }');
+    await expect(readConventions(dir)).rejects.toThrow(/conventions\.json is not valid JSON/);
+  });
+
+  it('names the file when its shape is wrong', async () => {
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const dir = await mkdtemp(join(tmpdir(), 'sp-'));
+    await mkdir(join(dir, '.planner'));
+    await writeFile(join(dir, '.planner', 'conventions.json'), '{}');
+    await expect(readConventions(dir)).rejects.toThrow(/conventions\.json: components/);
+  });
+});

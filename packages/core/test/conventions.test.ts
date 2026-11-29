@@ -94,3 +94,15 @@ describe('mergeConventions', () => {
     expect(mergeConventions(null, conv)).toEqual(conv);
   });
 });
+
+describe('interface placement', () => {
+  it('records where interfaces live separately from implementations', () => {
+    const r = byKind(conv, 'Repository');
+    expect(r.interfacePlacement).toEqual({
+      project: 'CleanApi.Application',
+      folderPattern: 'src/CleanApi.Application/Abstractions',
+      namespacePattern: 'CleanApi.Application.Abstractions',
+    });
+    expect(byKind(conv, 'Controller').interfacePlacement).toBeNull();
+  });
+});

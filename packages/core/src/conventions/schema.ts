@@ -4,12 +4,20 @@ import type { SliceTemplate } from '../slices/detectSlices.js';
 
 export type Source = 'detected' | 'ai-labeled' | 'user-edited';
 
+export interface Placement {
+  project: string;
+  folderPattern: string;
+  namespacePattern: string;
+}
+
 export interface ComponentConvention {
   kind: string;
   role: Role;
   source: Source;
   naming: { classPattern: string; interfacePattern: string | null; filePattern: string };
-  placement: { project: string; folderPattern: string; namespacePattern: string };
+  placement: Placement;
+  /** Where the paired interfaces live (often another project in Clean Architecture). */
+  interfacePlacement: Placement | null;
   shape: {
     baseType: string | null;
     attributes: string[];

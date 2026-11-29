@@ -54,3 +54,27 @@ describe('orderLayers', () => {
     ]);
   });
 });
+
+describe('orderLayers performance', () => {
+  it('handles many mutually-referencing kinds quickly', () => {
+    const kinds = Array.from({ length: 16 }, (_, i) => `K${String.fromCharCode(65 + i)}x`);
+    const types = kinds.flatMap((k) =>
+      ['User', 'Product'].map((S) =>
+        makeType({
+          name: `${S}${k}`,
+          methods: [m('Run')],
+          constructorDependencies: kinds.filter((o) => o !== k).map((o) => `Test.${S}${o}`),
+        }),
+      ),
+    );
+    const ctrl = ['User', 'Product'].map((S) =>
+      makeType({ name: `${S}sController`, attributes: ['ApiController'], methods: [m('Get')],
+        constructorDependencies: [`Test.${S}${kinds[0]}`] }),
+    );
+    const facts = { ...chainFacts(), types: [...ctrl, ...types], endpoints: [], registrations: [] };
+    const start = performance.now();
+    const layers = layersOf(facts);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(layers.every(([, , d]) => d !== null)).toBe(true);
+  });
+});

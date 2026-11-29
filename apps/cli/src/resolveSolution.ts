@@ -44,5 +44,9 @@ export async function resolveSolution(repoRoot: string, explicit?: string): Prom
 
   const projects = await find(root, (n) => n.endsWith('.csproj'));
   if (projects.length === 1) return projects[0]!;
+  if (projects.length > 1) {
+    const list = projects.map((s) => `  ${relative(root, s)}`).join('\n');
+    throw new SolutionResolutionError(`Several projects found:\n${list}\nPass one with --solution <path>`);
+  }
   throw new SolutionResolutionError(`No .NET solution or project found in ${repoRoot}`);
 }

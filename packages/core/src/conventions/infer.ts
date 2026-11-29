@@ -5,7 +5,7 @@ import { buildTypeGraph } from '../graph/buildGraph.js';
 import { orderLayers, type Layer } from '../layers/orderLayers.js';
 import { isPluralStem, normalizeStem } from '../naming.js';
 import { deriveSliceTemplate, detectSlices, stemOf } from '../slices/detectSlices.js';
-import type { ComponentConvention, Conventions } from './schema.js';
+import type { ComponentConvention, Conventions, Placement } from './schema.js';
 
 /** Most common value; ties → alphabetically first (by key). */
 function mode<T>(values: T[], key: (v: T) => string = String): T | undefined {
@@ -33,6 +33,15 @@ function dirname(file: string): string {
   return i < 0 ? '' : file.slice(0, i);
 }
 
+function placementOf(members: TypeFact[], kind: string): Placement {
+  const stems = members.map((t) => stemOf(t.name, t.kind === 'interface', kind));
+  return {
+    project: mode(members.map((t) => t.project)) ?? '',
+    folderPattern: mode(members.map((t, i) => templatize(dirname(t.file).split('/'), stems[i]!).join('/'))) ?? '',
+    namespacePattern: mode(members.map((t, i) => templatize(t.namespace.split('.'), stems[i]!).join('.'))) ?? '',
+  };
+}
+
 function conventionFor(
   cluster: Cluster,
   layer: Layer | undefined,
@@ -49,10 +58,8 @@ function conventionFor(
   const classPattern = `${token}${suffix}`;
   const interfacePattern = cluster.interfaceIds.length > 0 ? `I${token}${suffix}` : null;
 
-  const folderPattern =
-    mode(members.map((t, i) => templatize(dirname(t.file).split('/'), stems[i]!).join('/'))) ?? '';
-  const namespacePattern =
-    mode(members.map((t, i) => templatize(t.namespace.split('.'), stems[i]!).join('.'))) ?? '';
+  const interfaces = cluster.interfaceIds.map((id) => types.get(id)!).filter(Boolean);
+  const placement = placementOf(members, cluster.kind);
 
   const baseType = mode(members.map((t) => t.baseType), (v) => v ?? '') ?? null;
   const attributes = members.length
@@ -79,7 +86,8 @@ function conventionFor(
     role: layer?.role ?? 'other',
     source: 'detected',
     naming: { classPattern, interfacePattern, filePattern: `${classPattern}.cs` },
-    placement: { project: mode(members.map((t) => t.project)) ?? '', folderPattern, namespacePattern },
+    placement,
+    interfacePlacement: interfaces.length > 0 && cluster.implementationIds.length > 0 ? placementOf(interfaces, cluster.kind) : null,
     shape: {
       baseType,
       attributes,

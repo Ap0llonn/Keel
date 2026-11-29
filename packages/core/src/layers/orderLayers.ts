@@ -41,15 +41,35 @@ export function orderLayers(facts: FactsDocument, graph: TypeGraph, clusters: Cl
     )
     .map((c) => c.kind);
 
-  // Longest path from any entry, ignoring edges back onto the current path.
-  const depth = new Map<string, number>();
-  const visit = (kind: string, d: number, path: Set<string>) => {
-    if ((depth.get(kind) ?? -1) < d) depth.set(kind, d);
-    path.add(kind);
-    for (const next of edges.get(kind) ?? []) if (!path.has(next)) visit(next, d + 1, path);
-    path.delete(kind);
+  // Longest path from the entries over the graph with DFS back edges removed.
+  // Linear in kinds + edges (a plain all-paths walk is factorial on dense graphs).
+  const state = new Map<string, 'open' | 'done'>();
+  const dag = new Map<string, string[]>();
+  const finished: string[] = [];
+  const dfs = (kind: string) => {
+    state.set(kind, 'open');
+    const kept: string[] = [];
+    for (const next of [...(edges.get(kind) ?? [])].sort()) {
+      const s = state.get(next);
+      if (s === 'open') continue; // back edge: closes a cycle
+      kept.push(next);
+      if (s === undefined) dfs(next);
+    }
+    dag.set(kind, kept);
+    state.set(kind, 'done');
+    finished.push(kind);
   };
-  for (const e of entries) visit(e, 0, new Set());
+  for (const e of [...entries].sort()) if (!state.has(e)) dfs(e);
+
+  const depth = new Map<string, number>(entries.map((e) => [e, 0]));
+  for (const kind of finished.reverse()) {
+    const d = depth.get(kind);
+    if (d === undefined) continue;
+    for (const next of dag.get(kind) ?? []) {
+      if ((depth.get(next) ?? -1) < d + 1) depth.set(next, d + 1);
+    }
+  }
+  for (const e of entries) depth.set(e, 0);
 
   // data-access: kinds touching a DbContext, else the deepest reachable kinds.
   const usesDbContext = (c: Cluster) =>

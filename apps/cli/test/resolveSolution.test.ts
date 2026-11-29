@@ -34,3 +34,19 @@ describe('resolveSolution', () => {
     await expect(resolveSolution(dir)).rejects.toThrow(`No .NET solution or project found in ${dir}`);
   });
 });
+
+describe('resolveSolution with several projects', () => {
+  it('lists the projects instead of claiming none exist', async () => {
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const dir = await mkdtemp(join(tmpdir(), 'sp-two-'));
+    for (const p of ['Api', 'Api.Tests']) {
+      await mkdir(join(dir, p));
+      await writeFile(join(dir, p, `${p}.csproj`), '<Project />');
+    }
+    const message = await resolveSolution(dir).then(() => "", (e: Error) => e.message);
+    expect(message).toMatch(/^Several projects found:/);
+    expect(message).toContain("Api.csproj");
+    expect(message).toContain("Api.Tests.csproj");
+    expect(message).toContain("--solution");
+  });
+});
