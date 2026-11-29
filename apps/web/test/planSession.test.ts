@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Plan, StoredPlan } from '@slice-planner/core';
+import type { Plan, PlanComponent, StoredPlan } from '@slice-planner/core';
 import {
   createPollGuard, deleteTargets, hasUnsavedWork, isForced, pendingFlushes, planReducer, renameClash, type PlanEntry,
 } from '../lib/planSession';
@@ -7,10 +7,11 @@ import {
 function plan(slice: string, extra: Partial<Plan> = {}): Plan {
   return {
     schemaVersion: 1, slice, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
-    components: [], connections: [], ...extra,
+    components: [], connections: [], activity: [], ...extra,
   };
 }
 const stored = (slice: string, hash: string, extra: Partial<Plan> = {}): StoredPlan => ({ plan: plan(slice, extra), hash });
+const CONN = { id: 'c1', from: 'a', to: 'b', payload: null };
 type State = Record<string, PlanEntry>;
 const loadedState = (): State => planReducer({}, { type: 'loaded', stored: [stored('OrderItem', 'h1')] });
 
@@ -102,14 +103,78 @@ describe('planReducer', () => {
   }
 
   it('conflict records the server version', () => {
-    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
+    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs', connections: [CONN] });
     const s = conflicted(cur);
     expect(s['order-item']).toMatchObject({ status: 'conflict', conflict: cur, conflictReason: 'changed' });
     expect(s['order-item']!.plan.updatedAt).toBe('mine');
   });
 
+  describe('status-only conflicts', () => {
+    const comp = (status: PlanComponent['status'], name = 'Cart'): PlanComponent => ({
+      id: 'cart', origin: 'new', kind: 'service', name, stem: name, methods: [], properties: [], status,
+    });
+    const base = (): State => planReducer({}, { type: 'loaded', stored: [stored('OrderItem', 'h1', { components: [comp('planned')] })] });
+    const editedAndSaving = (s: State): State => {
+      s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'mine', components: [comp('planned')], connections: [CONN] }) });
+      return planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+    };
+    const conflictWith = (s: State, current: StoredPlan | null, reason: 'changed' | 'invalid' = current ? 'changed' : 'invalid') =>
+      planReducer(s, { type: 'conflict', slug: 'order-item', current, reason });
+
+    it('merges an agent status change into the unsaved edits', () => {
+      const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs', components: [comp('in_progress')] });
+      const s = conflictWith(editedAndSaving(base()), cur);
+      expect(s['order-item']).toMatchObject({ status: 'dirty', hash: 'h2', conflict: null, conflictReason: null });
+      expect(s['order-item']!.base).toBe(cur.plan);
+      expect(s['order-item']!.plan.connections).toEqual([CONN]);
+      expect(s['order-item']!.plan.components[0]!.status).toBe('in_progress');
+      expect(isForced(s['order-item']!)).toBe(false);
+    });
+
+    it('opens the dialog when the server renamed a component', () => {
+      const cur = stored('OrderItem', 'h2', { components: [comp('planned', 'Basket')] });
+      expect(conflictWith(editedAndSaving(base()), cur)['order-item']).toMatchObject({ status: 'conflict', conflict: cur, conflictReason: 'changed' });
+    });
+
+    it('keeps the invalid conflict as is', () => {
+      expect(conflictWith(editedAndSaving(base()), null)['order-item']).toMatchObject({ status: 'conflict', conflictReason: 'invalid' });
+    });
+
+    it('a forced save is an error, never merged', () => {
+      let s = conflictWith(editedAndSaving(base()), stored('OrderItem', 'h2', { components: [comp('planned', 'Basket')] }));
+      s = planReducer(s, { type: 'resolve', slug: 'order-item', choice: 'mine' });
+      s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+      s = conflictWith(s, stored('OrderItem', 'h3', { components: [comp('in_progress')] }));
+      expect(s['order-item']!.status).toBe('error');
+    });
+
+    it('an entry without a base shows the dialog', () => {
+      let s = planReducer({}, { type: 'created', plan: plan('OrderItem', { components: [comp('planned')] }) });
+      expect(s['order-item']!.base).toBeNull();
+      s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
+      s = conflictWith(s, stored('OrderItem', 'h2', { components: [comp('in_progress')] }));
+      expect(s['order-item']!.status).toBe('conflict');
+    });
+
+    it('tracks the base through saved, edited-meanwhile and resolve', () => {
+      const st = stored('OrderItem', 'h2', { components: [comp('planned')] });
+      const start = base();
+      let s = editedAndSaving(start);
+      expect(s['order-item']!.base).toBe(start['order-item']!.base);
+      s = planReducer(s, { type: 'edited', slug: 'order-item', plan: plan('OrderItem', { updatedAt: 'again' }) });
+      s = planReducer(s, { type: 'saved', slug: 'order-item', stored: st });
+      expect(s['order-item']).toMatchObject({ status: 'dirty', hash: 'h2' });
+      expect(s['order-item']!.base).toBe(st.plan);
+      const c = conflictWith(editedAndSaving(base()), stored('OrderItem', 'h3', { components: [comp('planned', 'Basket')] }));
+      const mine = planReducer(c, { type: 'resolve', slug: 'order-item', choice: 'mine' });
+      expect(mine['order-item']!.base).toBe(c['order-item']!.conflict!.plan);
+      const theirs = planReducer(c, { type: 'resolve', slug: 'order-item', choice: 'theirs' });
+      expect(theirs['order-item']!.base).toBe(c['order-item']!.conflict!.plan);
+    });
+  });
+
   it('resolve theirs replaces the plan with the server version and marks it saved', () => {
-    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
+    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs', connections: [CONN] });
     const s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'theirs' });
     expect(s['order-item']).toMatchObject({ status: 'saved', hash: 'h2', savedSlug: 'order-item', conflict: null });
     expect(s['order-item']!.plan.updatedAt).toBe('theirs');
@@ -138,7 +203,7 @@ describe('planReducer', () => {
   });
 
   it('resolve mine becomes dirty on top of the server hash and keeps the conflict as a force marker', () => {
-    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs' });
+    const cur = stored('OrderItem', 'h2', { updatedAt: 'theirs', connections: [CONN] });
     const s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
     expect(s['order-item']).toMatchObject({ status: 'dirty', hash: 'h2', conflict: cur });
     expect(isForced(s['order-item']!)).toBe(true);
@@ -146,7 +211,7 @@ describe('planReducer', () => {
   });
 
   it('a forced save that still conflicts (rename onto another plan) is an error, not a second conflict', () => {
-    const cur = stored('OrderItem', 'h2');
+    const cur = stored('OrderItem', 'h2', { connections: [CONN] });
     let s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
     s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
     s = planReducer(s, { type: 'conflict', slug: 'order-item', current: cur, reason: 'changed' });
@@ -156,7 +221,7 @@ describe('planReducer', () => {
   });
 
   it('a successful forced save clears the conflict marker', () => {
-    const cur = stored('OrderItem', 'h2');
+    const cur = stored('OrderItem', 'h2', { connections: [CONN] });
     let s = planReducer(conflicted(cur), { type: 'resolve', slug: 'order-item', choice: 'mine' });
     s = planReducer(s, { type: 'saveStarted', slug: 'order-item' });
     s = planReducer(s, { type: 'saved', slug: 'order-item', stored: stored('OrderItem', 'h3') });

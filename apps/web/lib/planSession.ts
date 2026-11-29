@@ -1,4 +1,4 @@
-import { sliceSlug, type Plan, type StoredPlan } from '@slice-planner/core';
+import { mergeStatusChanges, sliceSlug, type Plan, type StoredPlan } from '@slice-planner/core';
 
 export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 /** Why a save was refused: the file holds another version (`changed`) or exists but cannot be read (`invalid`). */
@@ -8,6 +8,8 @@ export interface PlanEntry {
   plan: Plan;
   /** Hash of the file version this plan is based on; null when never saved. */
   hash: string | null;
+  /** The plan of the file version `hash` points at; null when unknown (never saved, or an unreadable file). */
+  base: Plan | null;
   /** Slug of the file on disk (differs from the entry key after a rename); null when never saved. */
   savedSlug: string | null;
   status: SaveStatus;
@@ -49,7 +51,7 @@ function without(s: State, key: string): State {
 
 function savedEntry(st: StoredPlan): PlanEntry {
   return {
-    plan: st.plan, hash: st.hash, savedSlug: sliceSlug(st.plan.slice), status: 'saved', conflict: null, conflictReason: null,
+    plan: st.plan, hash: st.hash, base: st.plan, savedSlug: sliceSlug(st.plan.slice), status: 'saved', conflict: null, conflictReason: null,
   };
 }
 
@@ -78,7 +80,7 @@ export function planReducer(s: State, e: PlanEvent): State {
     case 'created': {
       const key = sliceSlug(e.plan.slice);
       if (s[key]) return s;
-      return { ...s, [key]: { plan: e.plan, hash: null, savedSlug: null, status: 'dirty', conflict: null, conflictReason: null } };
+      return { ...s, [key]: { plan: e.plan, hash: null, base: null, savedSlug: null, status: 'dirty', conflict: null, conflictReason: null } };
     }
     case 'edited': {
       const cur = s[e.slug];
@@ -106,7 +108,7 @@ export function planReducer(s: State, e: PlanEvent): State {
       const savedSlug = sliceSlug(e.stored.plan.slice);
       if (cur.status === 'saving') return { ...s, [key]: { ...savedEntry(e.stored), savedSlug } };
       // Edited meanwhile: keep the newer plan, move its base to what the server now holds.
-      return { ...s, [key]: { ...cur, hash: e.stored.hash, savedSlug, conflict: null, conflictReason: null } };
+      return { ...s, [key]: { ...cur, hash: e.stored.hash, base: e.stored.plan, savedSlug, conflict: null, conflictReason: null } };
     }
     case 'saveFailed': {
       const cur = s[e.slug];
@@ -118,13 +120,20 @@ export function planReducer(s: State, e: PlanEvent): State {
       if (!cur || cur.status !== 'saving') return s;
       // A forced save never conflicts legitimately (only renames onto another plan do): no second dialog.
       if (isForced(cur)) return { ...s, [e.slug]: { ...cur, status: 'error' } };
+      if (e.reason === 'changed' && e.current && cur.base) {
+        // Only statuses changed on disk (the agent reporting progress): keep the edits, adopt the new base.
+        const merged = mergeStatusChanges(cur.plan, cur.base, e.current.plan);
+        if (merged) {
+          return { ...s, [e.slug]: { ...cur, status: 'dirty', plan: merged, hash: e.current.hash, base: e.current.plan, conflict: null, conflictReason: null } };
+        }
+      }
       return { ...s, [e.slug]: { ...cur, status: 'conflict', conflict: e.current, conflictReason: e.reason } };
     }
     case 'resolve': {
       const cur = s[e.slug];
       if (!cur || cur.status !== 'conflict') return s;
       if (e.choice === 'mine') {
-        return { ...s, [e.slug]: { ...cur, status: 'dirty', hash: cur.conflict?.hash ?? null } };
+        return { ...s, [e.slug]: { ...cur, status: 'dirty', hash: cur.conflict?.hash ?? null, base: cur.conflict?.plan ?? null } };
       }
       if (e.choice === 'later') {
         return { ...s, [e.slug]: { ...cur, status: 'error', conflict: null, conflictReason: null } };
