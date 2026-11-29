@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import type { ArchitectureMap } from '@slice-planner/core';
+import { AnalysisController } from '../src/server/analysisController.js';
+
+const map = (solutionPath: string): ArchitectureMap => ({
+  schemaVersion: 1, generatedAt: '', solutionPath, diagnostics: [], lanes: [], rows: [], nodes: [], edges: [],
+});
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+describe('AnalysisController', () => {
+  it('starts empty or ready', () => {
+    expect(new AnalysisController(async () => map('a'), null).state()).toEqual({ status: 'empty' });
+    expect(new AnalysisController(async () => map('a'), map('old')).state()).toEqual({ status: 'ready', map: map('old') });
+  });
+
+  it('runs one analysis at a time and keeps the previous map visible', async () => {
+    const d = deferred<ArchitectureMap>();
+    let calls = 0;
+    const c = new AnalysisController(() => { calls++; return d.promise; }, map('old'));
+    const first = c.start();
+    const second = c.start();
+    expect(calls).toBe(1);
+    expect(c.state()).toEqual({ status: 'analyzing', map: map('old') });
+    d.resolve(map('new'));
+    await Promise.all([first, second]);
+    expect(c.state()).toEqual({ status: 'ready', map: map('new') });
+  });
+
+  it('reports failures with the message and keeps the previous map', async () => {
+    const c = new AnalysisController(async () => { throw new Error('boom'); }, map('old'));
+    await c.start();
+    expect(c.state()).toEqual({ status: 'error', message: 'boom', map: map('old') });
+  });
+});

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { inferConventions, mergeConventions, type Conventions } from '@slice-planner/core';
+import { inferConventions, mergeConventions, type Conventions, type FactsDocument } from '@slice-planner/core';
 import { readConventions, runDotnetAnalyzer, writeConventions } from '@slice-planner/adapters';
 import { resolveSolution } from './resolveSolution.js';
 
@@ -7,6 +7,7 @@ export interface AnalyzeResult {
   conventions: Conventions;
   writtenPath: string;
   diagnostics: string[];
+  facts: FactsDocument;
 }
 
 export async function analyze(repoRoot: string, opts: { solution?: string; now?: Date }): Promise<AnalyzeResult> {
@@ -17,5 +18,5 @@ export async function analyze(repoRoot: string, opts: { solution?: string; now?:
   const fresh = inferConventions(facts, opts.now ?? new Date());
   const conventions = mergeConventions(previous, fresh);
   const writtenPath = await writeConventions(root, conventions);
-  return { conventions, writtenPath, diagnostics: facts.diagnostics };
+  return { conventions, writtenPath, diagnostics: facts.diagnostics, facts };
 }
