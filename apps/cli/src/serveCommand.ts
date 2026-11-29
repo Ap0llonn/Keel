@@ -26,7 +26,7 @@ export async function serve(o: ServeOptions): Promise<{ url: string; close(): Pr
   const repoRoot = resolve(o.repoRoot);
   const cached = await readMap(repoRoot);
   const controller = new AnalysisController(() => runAnalysis(repoRoot, { solution: o.solution }), cached);
-  const server = createAppServer({ controller, staticDir });
+  const server = createAppServer({ controller, staticDir, repoRoot });
 
   await new Promise<void>((res, rej) => {
     server.once('error', (e: NodeJS.ErrnoException) =>

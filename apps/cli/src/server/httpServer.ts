@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
+import { handlePlanRoute } from './planRoutes.js';
 
 /** The UI sends this header on state-changing calls. */
 export const APP_HEADER = 'x-slice-planner';
@@ -70,7 +71,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, root: stri
   stream.once('error', () => (res.headersSent ? res.destroy() : notFound(res)));
 }
 
-export function createAppServer(o: { controller: AnalysisController; staticDir: string }): Server {
+export function createAppServer(o: { controller: AnalysisController; staticDir: string; repoRoot: string }): Server {
   const root = resolve(o.staticDir);
   return createServer((req, res) => {
     // DNS rebinding: a foreign site resolving to 127.0.0.1 still sends its own Host.
@@ -87,6 +88,13 @@ export function createAppServer(o: { controller: AnalysisController; staticDir: 
       if (req.headers[APP_HEADER] !== '1') return json(res, 403, { error: 'Forbidden' });
       void o.controller.start();
       return json(res, 202, o.controller.state());
+    }
+    if (url === '/api/plans' || url.startsWith('/api/plans/')) {
+      handlePlanRoute(req, res, { repoRoot: o.repoRoot, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
+        if (!res.headersSent) json(res, 500, { error: 'Internal error' });
+        else res.destroy();
+      });
+      return;
     }
     if (url.startsWith('/api/')) return json(res, 404, { error: 'Not found' });
     if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(res);

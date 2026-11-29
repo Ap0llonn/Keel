@@ -1,0 +1,103 @@
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { Plan } from '@slice-planner/core';
+import { PlanConflictError, deletePlan, listPlans, savePlan } from '../src/index.js';
+
+const plan = (slice: string, updatedAt = '2026-11-29T00:00:00.000Z'): Plan => ({
+  schemaVersion: 1, slice, createdAt: '2026-11-29T00:00:00.000Z', updatedAt, components: [], connections: [],
+});
+const repo = () => mkdtemp(join(tmpdir(), 'sp-plan-'));
+const file = (dir: string, slug: string) => join(dir, '.planner', 'plans', `${slug}.json`);
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+
+describe('planStore', () => {
+  it('saves a new plan and hashes the file bytes', async () => {
+    const dir = await repo();
+    const stored = await savePlan(dir, plan('OrderItem'), { baseHash: null });
+    const bytes = await readFile(file(dir, 'order-item'), 'utf8');
+    expect(stored.hash).toBe(sha(bytes));
+    expect(JSON.parse(bytes)).toEqual(stored.plan);
+    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual(['order-item.json']);
+    const listed = await listPlans(dir);
+    expect(listed).toEqual({ plans: [stored], errors: [] });
+  });
+
+  it('lists nothing when the folder is missing', async () => {
+    expect(await listPlans(await repo())).toEqual({ plans: [], errors: [] });
+  });
+
+  it('conflicts on a stale baseHash, exposing the current plan', async () => {
+    const dir = await repo();
+    const first = await savePlan(dir, plan('Order'), { baseHash: null });
+    const err = await savePlan(dir, plan('Order', 'x'), { baseHash: 'stale' }).catch((e) => e);
+    expect(err).toBeInstanceOf(PlanConflictError);
+    expect(err.current).toEqual(first);
+  });
+
+  it('conflicts when baseHash is null but the file exists', async () => {
+    const dir = await repo();
+    await savePlan(dir, plan('Order'), { baseHash: null });
+    await expect(savePlan(dir, plan('Order'), { baseHash: null })).rejects.toBeInstanceOf(PlanConflictError);
+  });
+
+  it('saves over the current hash and with force', async () => {
+    const dir = await repo();
+    const a = await savePlan(dir, plan('Order'), { baseHash: null });
+    const b = await savePlan(dir, plan('Order', '2026-12-01T00:00:00.000Z'), { baseHash: a.hash });
+    expect(b.hash).not.toBe(a.hash);
+    const c = await savePlan(dir, plan('Order', '2026-12-02T00:00:00.000Z'), { baseHash: 'stale', force: true });
+    expect(c.plan.updatedAt).toBe('2026-12-02T00:00:00.000Z');
+  });
+
+  it('reports invalid files in errors, not plans', async () => {
+    const dir = await repo();
+    await savePlan(dir, plan('Order'), { baseHash: null });
+    await writeFile(file(dir, 'bad'), '{not json');
+    await writeFile(file(dir, 'wrong'), '{"schemaVersion":1}');
+    const { plans, errors } = await listPlans(dir);
+    expect(plans.map((p) => p.plan.slice)).toEqual(['Order']);
+    expect(errors.map((e) => e.file).sort()).toEqual(['bad.json', 'wrong.json']);
+    expect(errors[0]!.message).toBeTruthy();
+  });
+
+  it('renames: writes the new slug and removes the old', async () => {
+    const dir = await repo();
+    const a = await savePlan(dir, plan('Order'), { baseHash: null });
+    await savePlan(dir, plan('Invoice'), { baseHash: a.hash, previousSlug: 'order' });
+    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual(['invoice.json']);
+  });
+
+  it('rename onto an existing slug conflicts and keeps both', async () => {
+    const dir = await repo();
+    const a = await savePlan(dir, plan('Order'), { baseHash: null });
+    const b = await savePlan(dir, plan('Invoice'), { baseHash: null });
+    const err = await savePlan(dir, plan('Invoice'), { baseHash: a.hash, previousSlug: 'order' }).catch((e) => e);
+    expect(err).toBeInstanceOf(PlanConflictError);
+    expect(err.current).toEqual(b);
+    expect((await readdir(join(dir, '.planner', 'plans'))).sort()).toEqual(['invoice.json', 'order.json']);
+  });
+
+  it('deletes a plan and tolerates a missing one', async () => {
+    const dir = await repo();
+    await savePlan(dir, plan('Order'), { baseHash: null });
+    await deletePlan(dir, 'order');
+    await deletePlan(dir, 'order');
+    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual([]);
+  });
+
+  it('rejects unsafe slugs', async () => {
+    const dir = await repo();
+    await expect(deletePlan(dir, '../x')).rejects.toThrow(/slug/);
+    await expect(savePlan(dir, plan('___'), { baseHash: null })).rejects.toThrow(/slug/);
+    await mkdir(join(dir, 'z'));
+  });
+
+  it('does not gitignore plans', async () => {
+    const dir = await repo();
+    await savePlan(dir, plan('Order'), { baseHash: null });
+    await expect(readFile(join(dir, '.planner', '.gitignore'), 'utf8')).rejects.toThrow();
+  });
+});

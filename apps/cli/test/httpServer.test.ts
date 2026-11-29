@@ -21,7 +21,7 @@ describe('createAppServer', () => {
     await writeFile(join(dir, 'index.html'), '<html>index</html>');
     await writeFile(join(dir, 'app.js'), 'console.log(1)');
     const controller = new AnalysisController(async () => { runs++; return map; }, map);
-    const s = createAppServer({ controller, staticDir: dir });
+    const s = createAppServer({ controller, staticDir: dir, repoRoot: dir });
     await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
     server.close = () => s.close();
@@ -81,7 +81,7 @@ describe('createAppServer request guards', () => {
     await writeFile(join(dir, 'locked.js'), 'secret');
     await chmod(join(dir, 'locked.js'), 0o000);
     const controller = new AnalysisController(async () => { runs++; return map; }, map);
-    const s = createAppServer({ controller, staticDir: dir });
+    const s = createAppServer({ controller, staticDir: dir, repoRoot: dir });
     await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
     port = (s.address() as AddressInfo).port;
     base = `http://127.0.0.1:${port}`;
