@@ -11,3 +11,7 @@ export * from './map/buildMap.js';
 export * from './map/state.js';
 export * from './map/parseMap.js';
 export * from './plan/schema.js';
+export * from './plan/errors.js';
+export * from './plan/words.js';
+export * from './plan/operations.js';
+export * from './plan/createSlicePlan.js';
