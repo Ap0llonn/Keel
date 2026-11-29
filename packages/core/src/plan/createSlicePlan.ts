@@ -27,7 +27,7 @@ export function createSlicePlan(
 
   const iso = input.now.toISOString();
   const plan: Plan = {
-    schemaVersion: PLAN_SCHEMA_VERSION, slice, createdAt: iso, updatedAt: iso, components: [], connections: [],
+    schemaVersion: PLAN_SCHEMA_VERSION, slice, createdAt: iso, updatedAt: iso, components: [], connections: [], activity: [],
   };
   const steps = conventions.sliceTemplate?.steps ?? [];
   if (steps.length === 0) return plan;

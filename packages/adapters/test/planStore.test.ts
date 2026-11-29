@@ -7,7 +7,7 @@ import type { Plan } from '@slice-planner/core';
 import { PlanConflictError, deletePlan, listPlans, savePlan } from '../src/index.js';
 
 const plan = (slice: string, updatedAt = '2026-11-29T00:00:00.000Z'): Plan => ({
-  schemaVersion: 1, slice, createdAt: '2026-11-29T00:00:00.000Z', updatedAt, components: [], connections: [],
+  schemaVersion: 1, slice, createdAt: '2026-11-29T00:00:00.000Z', updatedAt, components: [], connections: [], activity: [],
 });
 const repo = () => mkdtemp(join(tmpdir(), 'sp-plan-'));
 const file = (dir: string, slug: string) => join(dir, '.planner', 'plans', `${slug}.json`);

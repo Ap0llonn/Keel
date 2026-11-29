@@ -3,9 +3,18 @@ import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 
 export const PLAN_SCHEMA_VERSION = 1;
 
+export const PLAN_STATUSES = ['planned', 'in_progress', 'implemented', 'done'] as const;
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
+/** The number of activity entries a plan keeps (the newest). */
+export const ACTIVITY_LIMIT = 200;
+
+export interface ActivityEntry {
+  at: string; by: 'agent' | 'user'; componentId: string; methodId: string | null; status: PlanStatus; note: string;
+}
+
 export interface NamedType { name: string; type: string }
 export interface PlannedMethod {
-  id: string; name: string; params: NamedType[]; returnType: string; note: string; status: 'planned';
+  id: string; name: string; params: NamedType[]; returnType: string; note: string; status: PlanStatus;
 }
 export interface PlanComponent {
   id: string; origin: 'new' | 'existing'; kind: string;
@@ -13,12 +22,13 @@ export interface PlanComponent {
   name: string;
   /** Null for existing components. */
   stem: string | null;
-  methods: PlannedMethod[]; properties: NamedType[]; status: 'planned';
+  methods: PlannedMethod[]; properties: NamedType[]; status: PlanStatus;
 }
 export interface PlanConnection { id: string; from: string; to: string; payload: string | null }
 export interface Plan {
   schemaVersion: 1; slice: string; createdAt: string; updatedAt: string;
   components: PlanComponent[]; connections: PlanConnection[];
+  activity: ActivityEntry[];
 }
 /** A plan as loaded by an adapter; `hash` is the sha256 hex of the plan file bytes. */
 export interface StoredPlan { plan: Plan; hash: string }
@@ -50,6 +60,17 @@ export function sliceSlug(slice: string): string {
 const IdentifierSchema = z.string().min(1).regex(/^\S+$/, { message: 'must be a non-empty name without whitespace' });
 const looseName = (s: string) => IdentifierSchema.safeParse(s).success;
 
+const PlanStatusSchema = z.enum(PLAN_STATUSES);
+
+const ActivityEntrySchema = z.object({
+  at: z.string(),
+  by: z.enum(['agent', 'user']),
+  componentId: z.string().min(1),
+  methodId: z.string().min(1).nullable(),
+  status: PlanStatusSchema,
+  note: z.string(),
+}).strict();
+
 const NamedTypeSchema = z.object({ name: IdentifierSchema, type: z.string().min(1) }).strict();
 
 const PlannedMethodSchema = z.object({
@@ -58,7 +79,7 @@ const PlannedMethodSchema = z.object({
   params: z.array(NamedTypeSchema),
   returnType: z.string().min(1),
   note: z.string(),
-  status: z.literal('planned'),
+  status: PlanStatusSchema,
 }).strict();
 
 const PlanComponentSchema = z.object({
@@ -69,7 +90,7 @@ const PlanComponentSchema = z.object({
   stem: z.string().nullable(),
   methods: z.array(PlannedMethodSchema),
   properties: z.array(NamedTypeSchema),
-  status: z.literal('planned'),
+  status: PlanStatusSchema,
 }).strict().superRefine((c, ctx) => {
   if (c.origin === 'new' && !looseName(c.name)) {
     ctx.addIssue({ code: 'custom', path: ['name'], message: `"${c.name}" is not a valid identifier` });
@@ -92,6 +113,7 @@ const PlanSchema = z.object({
   updatedAt: z.string(),
   components: z.array(PlanComponentSchema),
   connections: z.array(PlanConnectionSchema),
+  activity: z.array(ActivityEntrySchema).default([]),
 }).strict().superRefine((p, ctx) => {
   const seen = new Set<string>();
   p.components.forEach((c, i) => {

@@ -24,6 +24,7 @@ const validPlan = (): Plan => ({
     },
   ],
   connections: [{ id: 'k1', from: 'c1', to: 'c2', payload: null }],
+  activity: [],
 });
 
 const problemsOf = (doc: unknown): string[] => {
@@ -39,6 +40,26 @@ const problemsOf = (doc: unknown): string[] => {
 describe('parsePlan', () => {
   it('accepts a valid plan', () => {
     expect(parsePlan(validPlan())).toEqual(validPlan());
+  });
+
+  it('defaults a missing activity to an empty list', () => {
+    const { activity: _a, ...old } = validPlan();
+    expect(parsePlan(old).activity).toEqual([]);
+  });
+
+  it('accepts in_progress and rejects an unknown status with its path', () => {
+    const plan = validPlan();
+    plan.components[0]!.status = 'in_progress';
+    expect(parsePlan(plan).components[0]!.status).toBe('in_progress');
+    const bad = validPlan();
+    (bad.components[0] as { status: string }).status = 'started';
+    expect(problemsOf(bad).join('\n')).toContain('components.0.status');
+  });
+
+  it('rejects an activity entry from an unknown actor', () => {
+    const plan = validPlan();
+    plan.activity = [{ at: 'x', by: 'robot' as 'agent', componentId: 'c1', methodId: null, status: 'planned', note: '' }];
+    expect(problemsOf(plan).join('\n')).toContain('activity.0.by');
   });
 
   it('rejects a wrong schemaVersion', () => {
