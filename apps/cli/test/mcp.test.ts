@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -72,7 +72,6 @@ describe('slice-planner MCP server', () => {
     client = await connect(root);
     const first = JSON.parse((await call(client, 'get_plan', { slug: 'order' })).text);
     const file = first.components.find((c: { name: string }) => c.name === 'OrderSupervisor').targets.file as string;
-    const { mkdir } = await import('node:fs/promises');
     await mkdir(join(root, file, '..'), { recursive: true });
     await writeFile(join(root, file), '// partial');
     const d = JSON.parse((await call(client, 'get_plan', { slug: 'order' })).text);
@@ -120,6 +119,10 @@ describe('slice-planner MCP server', () => {
     const done = await call(client, 'update_status', { slug: 'order', component: 'OrderSupervisor', status: 'done' });
     expect(done).toMatchObject({ isError: true });
     expect(done.text).toMatch(/done/);
+
+    const unknown = await call(client, 'update_status', { slug: 'order', component: 'nope', status: 'in_progress' });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toMatch(/^No component "nope" in this plan\. Known components: .*OrderSupervisor/);
 
     for (const slug of ['nope', '../x']) {
       for (const tool of ['get_plan', 'get_brief']) {
@@ -185,14 +188,7 @@ describe('slice-planner MCP server', () => {
     await rm(dir, { recursive: true });
   });
 
-  it.skipIf(!existsSync(cli))('answers every request over stdio before exiting when stdin ends (built CLI)', async () => {
-    const { root } = await makeRepo();
-    const lines = [
-      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } },
-      { jsonrpc: '2.0', method: 'notifications/initialized' },
-      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
-      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_brief', arguments: { slug: 'order' } } },
-    ];
+  async function runCli(root: string, lines: object[]) {
     const child = spawn(process.execPath, [cli, 'mcp', root], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
@@ -200,10 +196,35 @@ describe('slice-planner MCP server', () => {
     child.stderr.on('data', (d) => (err += d));
     child.stdin.end(lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
     const code = await new Promise<number | null>((r) => child.on('close', r));
+    return { code, err, replies: out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) };
+  }
+  const handshake = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+  ];
+
+  it.skipIf(!existsSync(cli))('answers every request over stdio before exiting when stdin ends (built CLI)', async () => {
+    const { root } = await makeRepo();
+    const { code, err, replies } = await runCli(root, [
+      ...handshake,
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_brief', arguments: { slug: 'order' } } },
+    ]);
     expect(code).toBe(0);
     expect(err).toBe('');
-    const replies = out.trim().split('\n').map((l) => JSON.parse(l));
     expect(replies.map((r) => r.id)).toEqual([1, 2, 3]);
     expect(replies[2].result.content[0].text).toContain('## Goal');
+  });
+
+  it.skipIf(!existsSync(cli))('exits cleanly when a request is cancelled before stdin ends (built CLI)', async () => {
+    const { root } = await makeRepo();
+    const { code, err, replies } = await runCli(root, [
+      ...handshake,
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_plans', arguments: {} } },
+      { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } },
+    ]);
+    expect(code).toBe(0);
+    expect(err).toBe('');
+    expect(replies[0].id).toBe(1);
   });
 });

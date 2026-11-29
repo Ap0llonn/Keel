@@ -105,6 +105,9 @@ export function updateStatusTool(repoRoot: string, a: UpdateStatusArgs): Promise
     const target = resolveStatusTarget(plan, conventions, a.component, a.method);
     const saved = await updatePlan(repoRoot, a.slug, (current) =>
       setStatus(current, { ...target, status: a.status, note: a.note, by: 'agent', at: new Date() }));
-    return json({ slug: a.slug, ...target, status: a.status, counts: statusCounts(saved.plan) });
+    return json({
+      slug: a.slug, componentId: target.componentId, methodId: target.methodId ?? null, status: a.status,
+      counts: statusCounts(saved.plan),
+    });
   });
 }

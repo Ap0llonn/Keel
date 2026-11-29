@@ -69,23 +69,33 @@ export async function runMcp(repoRoot: string): Promise<void> {
   });
   await server.connect(transport);
 
-  // When stdin ends, answer the requests already received before closing.
-  let pending = 0;
+  // When stdin ends, answer the requests already received (unless cancelled) before closing.
+  const pending = new Set<string | number>();
   let ended = false;
   const closeIfIdle = () => {
-    if (ended && pending === 0) void server.close();
+    if (ended && pending.size === 0) void server.close();
   };
-  const receive = transport.onmessage!;
+  const receive = transport.onmessage;
+  // Protocol.connect installs onmessage; fail loudly if an SDK upgrade changes that.
+  if (!receive) throw new Error('MCP SDK did not install a message handler on the stdio transport.');
   transport.onmessage = (message: JSONRPCMessage) => {
-    if ('method' in message && 'id' in message) pending++;
+    if ('method' in message && 'id' in message) pending.add(message.id);
+    if ('method' in message && message.method === 'notifications/cancelled') {
+      const id = (message.params as { requestId?: string | number } | undefined)?.requestId;
+      if (id !== undefined) pending.delete(id);
+    }
     receive(message);
+    closeIfIdle();
   };
   const send = transport.send.bind(transport);
   transport.send = async (message: JSONRPCMessage) => {
-    await send(message);
-    if (!('method' in message) && 'id' in message) {
-      pending--;
-      closeIfIdle();
+    try {
+      await send(message);
+    } finally {
+      if (!('method' in message) && 'id' in message && message.id !== undefined) {
+        pending.delete(message.id);
+        closeIfIdle();
+      }
     }
   };
   process.stdin.once('end', () => {
