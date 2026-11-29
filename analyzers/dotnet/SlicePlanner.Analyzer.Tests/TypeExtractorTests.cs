@@ -1,0 +1,82 @@
+namespace SlicePlanner.Analyzer.Tests;
+
+[Collection("CleanApi")]
+public class TypeExtractorTests(CleanApiFixture f)
+{
+    private const string Sup = "CleanApi.Application.Supervisors.";
+
+    [Fact]
+    public void Projects_HaveReferences()
+    {
+        var api = f.Facts.Projects.Single(p => p.Name == "CleanApi.Api");
+        Assert.Contains("CleanApi.Application", api.References);
+        Assert.Contains("CleanApi.Infrastructure", api.References);
+    }
+
+    [Fact]
+    public void PartialType_EmittedOnce()
+    {
+        var sup = Assert.Single(f.Facts.Types, t => t.Id == Sup + "UserSupervisor");
+        Assert.Contains(sup.Methods, m => m.Name == "CreateAsync");
+        Assert.Contains(sup.Methods, m => m.Name == "GetAsync");
+        Assert.Equal("src/CleanApi.Application/Supervisors/UserSupervisor.cs", sup.File);
+    }
+
+    [Fact]
+    public void GenericBase_UsesMetadataName()
+    {
+        var repo = f.Type("CleanApi.Infrastructure.Repositories.UserRepository");
+        Assert.Equal("CleanApi.Infrastructure.Repositories.Repository`1", repo.BaseType);
+        Assert.Contains(f.Facts.Types, t => t.Name == "Repository`1");
+    }
+
+    [Fact]
+    public void Controller_HasAttributesAndCtorDeps()
+    {
+        var c = f.Type("CleanApi.Api.Controllers.UsersController");
+        Assert.Contains("ApiController", c.Attributes);
+        Assert.Contains("Route", c.Attributes);
+        Assert.Equal([Sup + "IUserSupervisor"], c.ConstructorDependencies);
+    }
+
+    [Fact]
+    public void BodyKinds()
+    {
+        Assert.Equal("notImplemented", f.Type(Sup + "ProductSupervisor").Methods.Single(m => m.Name == "CreateAsync").BodyKind);
+        Assert.All(f.Type(Sup + "IUserSupervisor").Methods, m => Assert.Equal("none", m.BodyKind));
+        Assert.All(f.Type(Sup + "UserSupervisor").Methods, m => Assert.Equal("implemented", m.BodyKind));
+    }
+
+    [Fact]
+    public void Records_HavePositionalProperties_AndNoImplicitMembers()
+    {
+        var dto = f.Type("CleanApi.Application.Dtos.UserDto");
+        Assert.Equal("record", dto.Kind);
+        Assert.Equal(["Id", "Name"], dto.Properties.Select(p => p.Name));
+        Assert.Empty(dto.Methods);
+        Assert.Empty(dto.ConstructorDependencies);
+        Assert.Empty(dto.Interfaces);
+    }
+
+    [Fact]
+    public void References_AreInSolutionOnly()
+    {
+        var sup = f.Type(Sup + "UserSupervisor");
+        Assert.Contains("CleanApi.Application.Dtos.UserDto", sup.References);
+        Assert.Contains("CleanApi.Application.Abstractions.IUserRepository", sup.References);
+        Assert.DoesNotContain(sup.References, r => r.StartsWith("System."));
+    }
+
+    [Fact]
+    public void Paths_AreRepoRelativeForwardSlashes()
+    {
+        Assert.All(f.Facts.Types, t =>
+        {
+            Assert.DoesNotContain('\\', t.File);
+            Assert.False(t.File.StartsWith('/'));
+        });
+    }
+
+    [Fact]
+    public void Program_NotEmitted() => Assert.DoesNotContain(f.Facts.Types, t => t.Name == "Program");
+}
