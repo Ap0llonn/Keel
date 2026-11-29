@@ -1,9 +1,9 @@
 import type { Conventions } from '../conventions/schema.js';
 import type { ArchitectureMap } from '../map/buildMap.js';
-import { PlanEditError } from './errors.js';
 import { inferOperationNaming, type CrudOp, type OperationSignature } from './operations.js';
-import { isIdentifier, PLAN_SCHEMA_VERSION, type NamedType, type Plan, type PlanComponent } from './schema.js';
-import { pluralize, substituteStem } from './words.js';
+import { PLAN_SCHEMA_VERSION, type NamedType, type Plan, type PlanComponent } from './schema.js';
+import { assertSliceNameAvailable } from './sliceName.js';
+import { applyPattern, substituteStem } from './words.js';
 
 const OP_VERB: Record<CrudOp, string> = {
   get: 'Get', list: 'List', create: 'Create', update: 'Update', delete: 'Delete',
@@ -11,9 +11,7 @@ const OP_VERB: Record<CrudOp, string> = {
 
 const tokens = (text: string): string[] => text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
 
-function className(pattern: string, slice: string): string {
-  return pattern.replace('{Names}', pluralize(slice)).replace('{Name}', slice);
-}
+const className = applyPattern;
 
 export function createSlicePlan(
   input: { slice: string; ops: CrudOp[]; now: Date },
@@ -22,16 +20,7 @@ export function createSlicePlan(
   existingPlans: Plan[],
 ): Plan {
   const { slice, ops } = input;
-  if (!isIdentifier(slice) || !/[A-Za-z0-9]/.test(slice)) {
-    throw new PlanEditError(`"${slice}" is not a valid slice name; use letters, digits and underscores, not starting with a digit.`);
-  }
-  const lower = slice.toLowerCase();
-  if (map.rows.some((r) => r.name.toLowerCase() === lower)) {
-    throw new PlanEditError(`A slice named "${slice}" already exists in the map.`);
-  }
-  if (existingPlans.some((p) => p.slice.toLowerCase() === lower)) {
-    throw new PlanEditError(`A plan for "${slice}" already exists.`);
-  }
+  assertSliceNameAvailable(slice, map, existingPlans);
 
   const iso = input.now.toISOString();
   const plan: Plan = {

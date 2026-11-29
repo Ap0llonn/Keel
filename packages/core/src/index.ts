@@ -15,3 +15,6 @@ export * from './plan/errors.js';
 export * from './plan/words.js';
 export * from './plan/operations.js';
 export * from './plan/createSlicePlan.js';
+export * from './plan/sliceName.js';
+export * from './plan/edit.js';
+export * from './plan/targets.js';

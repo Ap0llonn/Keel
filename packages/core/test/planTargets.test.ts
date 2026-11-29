@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { createSlicePlan, deriveTargets, planMethodOnExisting, renameComponent } from '../src/index.js';
+import { now, setup } from './planFixture.js';
+
+describe('deriveTargets', () => {
+  const { map, conventions } = setup();
+  const plan = createSlicePlan({ slice: 'Order', ops: ['get'], now }, map, conventions, []);
+  const get = (n: string) => plan.components.find((c) => c.name === n)!;
+
+  it('derives class, interface, file and namespace', () => {
+    expect(deriveTargets(get('OrderSupervisor'), conventions)).toEqual({
+      className: 'OrderSupervisor', interfaceName: 'IOrderSupervisor',
+      file: 'src/CleanApi.Application/Supervisors/OrderSupervisor.cs',
+      interfaceFile: 'src/CleanApi.Application/Supervisors/IOrderSupervisor.cs',
+      namespace: 'CleanApi.Application.Supervisors',
+    });
+  });
+
+  it('falls back to I + name when the name no longer matches the pattern', () => {
+    const ctx = { map, conventions, otherPlans: [], now };
+    const renamed = renameComponent(plan, get('OrderSupervisor').id, 'OrderService', ctx);
+    const t = deriveTargets(renamed.components.find((c) => c.name === 'OrderService')!, conventions)!;
+    expect(t.interfaceName).toBe('IOrderService');
+    expect(t.interfaceFile).toBe('src/CleanApi.Application/Supervisors/IOrderService.cs');
+  });
+
+  it('has no interface for kinds without an interface pattern', () => {
+    const t = deriveTargets(get('OrdersController'), conventions)!;
+    expect(t.interfaceName).toBeNull();
+    expect(t.interfaceFile).toBeNull();
+    expect(t.file).toBe('src/CleanApi.Api/Controllers/OrdersController.cs');
+  });
+
+  it('returns null for existing components', () => {
+    const ctx = { map, conventions, otherPlans: [], now };
+    const withExisting = planMethodOnExisting(plan, 'CleanApi.Domain.Entities.User', ctx);
+    expect(deriveTargets(withExisting.components.find((c) => c.origin === 'existing')!, conventions)).toBeNull();
+  });
+});

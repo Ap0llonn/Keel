@@ -17,3 +17,8 @@ export function substituteStem(text: string, from: string, to: string): string {
   );
   return text.replace(re, (match) => (match === from ? to : pluralize(to)));
 }
+
+/** Fills a `{Name}` / `{Names}` pattern with a stem. */
+export function applyPattern(pattern: string, stem: string): string {
+  return pattern.replace('{Names}', pluralize(stem)).replace('{Name}', stem);
+}
