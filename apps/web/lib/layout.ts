@@ -1,4 +1,4 @@
-import type { ArchitectureMap } from '@slice-planner/core';
+import type { ArchitectureMap, MapNode, PlanningNode } from '@slice-planner/core';
 
 export const NODE_W = 220;
 export const NODE_H = 52;
@@ -13,7 +13,9 @@ export interface Band { name: string; y: number; height: number }
 export interface Column { name: string; role: string; x: number }
 
 /** Deterministic grid: one column per lane (Unassigned last), one band per slice row. */
-export function layoutMap(map: ArchitectureMap): { nodes: PositionedNode[]; rows: Band[]; columns: Column[] } {
+export function layoutMap(
+  map: Pick<ArchitectureMap, 'lanes' | 'rows'> & { nodes: (MapNode | PlanningNode)[] },
+): { nodes: PositionedNode[]; rows: Band[]; columns: Column[] } {
   const columns: Column[] = map.lanes.map((l, i) => ({ name: l.kind, role: l.role, x: i * LANE_W }));
   const laneIndex = new Map(map.lanes.map((l, i) => [l.kind, i]));
   const unassigned = map.nodes.some((n) => n.lane === null || !laneIndex.has(n.lane));
@@ -25,7 +27,7 @@ export function layoutMap(map: ArchitectureMap): { nodes: PositionedNode[]; rows
   const rowIndex = new Map(rowNames.map((r, i) => [r, i]));
 
   // Group into cells, interfaces first then by name.
-  const cells = new Map<string, typeof map.nodes>();
+  const cells = new Map<string, (MapNode | PlanningNode)[]>();
   for (const n of map.nodes) {
     const key = `${rowIndex.get(n.row)}:${colOf(n.lane)}`;
     cells.set(key, [...(cells.get(key) ?? []), n]);
@@ -35,11 +37,17 @@ export function layoutMap(map: ArchitectureMap): { nodes: PositionedNode[]; rows
       Number(b.typeKind === 'interface') - Number(a.typeKind === 'interface') || a.name.localeCompare(b.name));
   }
 
+  // A planned row keeps one empty slot per cell, room for the "+" button.
+  const plannedRows = new Set(
+    map.nodes.filter((n) => 'planned' in n && n.planned).map((n) => rowIndex.get(n.row)!),
+  );
+
   const rows: Band[] = [];
   let y = HEADER_H;
   rowNames.forEach((name, r) => {
     let max = 0;
     for (let c = 0; c < columns.length; c++) max = Math.max(max, cells.get(`${r}:${c}`)?.length ?? 0);
+    if (plannedRows.has(r)) max += 1;
     const height = Math.max(ROW_PAD * 2, ROW_PAD * 2 + max * (NODE_H + GAP) - GAP);
     rows.push({ name, y, height });
     y += height;

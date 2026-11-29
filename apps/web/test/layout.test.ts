@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArchitectureMap, MapNode } from '@slice-planner/core';
+import type { ArchitectureMap, MapNode, PlanningMap, PlanningNode } from '@slice-planner/core';
 import { GAP, HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {
@@ -65,5 +65,19 @@ describe('layoutMap', () => {
       const overlap = a.x < b.x + NODE_W && b.x < a.x + NODE_W && a.y < b.y + NODE_H && b.y < a.y + NODE_H;
       expect(overlap, `${a.id} overlaps ${b.id}`).toBe(false);
     }
+  });
+
+  it('leaves one extra empty slot in planned rows', () => {
+    const planned = (id: string, lane: string): PlanningNode => ({
+      ...node({ id, lane, row: 'Order' }), planned: { slug: 'order', componentId: id, interfaceName: null },
+      plannedMethodCount: 0, missing: false,
+    });
+    const plain = (n: MapNode): PlanningNode => ({ ...n, planned: null, plannedMethodCount: 0, missing: false });
+    const m = mapOf([...base.map(plain), planned('A', 'Supervisor'), planned('B', 'Supervisor')], ['User', 'Order']);
+    const pm: PlanningMap = { ...m, nodes: m.nodes as PlanningNode[], edges: [] };
+    const { rows } = layoutMap(pm);
+    expect(rows.find((r) => r.name === 'Order')!.height).toBe(ROW_PAD * 2 + 3 * (NODE_H + GAP) - GAP);
+    // unplanned rows are unchanged
+    expect(rows.find((r) => r.name === 'User')!.height).toBe(ROW_PAD * 2 + 2 * (NODE_H + GAP) - GAP);
   });
 });
