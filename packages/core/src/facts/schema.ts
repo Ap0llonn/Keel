@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const AccessibilitySchema = z.enum(['public', 'internal', 'protected', 'private']);
 export const BodyKindSchema = z.enum(['notImplemented', 'implemented', 'none']);
-export const LifetimeSchema = z.enum(['Scoped', 'Transient', 'Singleton']);
+export const LifetimeSchema = z.string().min(1);
 
 const NamedType = z.object({ name: z.string(), type: z.string() }).strict();
 
@@ -54,7 +54,7 @@ export const RegistrationFactSchema = z
 
 export const EndpointFactSchema = z
   .object({
-    kind: z.enum(['controller', 'minimal']),
+    kind: z.string().min(1),
     typeId: z.string().nullable(),
     method: z.string().nullable(),
     httpMethod: z.string(),
@@ -67,6 +67,7 @@ export const EndpointFactSchema = z
 export const FactsDocumentSchema = z
   .object({
     schemaVersion: z.literal(1),
+    language: z.string().regex(/^[a-z0-9-]+$/).default('csharp'),
     solutionPath: z.string(),
     projects: z.array(ProjectFactSchema),
     types: z.array(TypeFactSchema),

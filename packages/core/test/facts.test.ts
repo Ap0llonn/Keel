@@ -19,10 +19,10 @@ describe('parseFacts', () => {
     }
   });
 
-  it('rejects unknown lifetime with field path', () => {
+  it('rejects empty lifetime with field path', () => {
     const bad = makeFacts({
       registrations: [
-        { service: 'A', implementation: 'A', lifetime: 'Weird' as never, file: 'Program.cs', line: 1 },
+        { service: 'A', implementation: 'A', lifetime: '', file: 'Program.cs', line: 1 },
       ],
     });
     try {
@@ -31,5 +31,26 @@ describe('parseFacts', () => {
     } catch (e) {
       expect((e as FactsValidationError).issues[0]).toMatch(/^registrations\.0\.lifetime/);
     }
+  });
+
+  it('defaults language to csharp when absent', () => {
+    const { language: _l, ...rest } = makeFacts({});
+    expect(parseFacts(rest).language).toBe('csharp');
+  });
+
+  it('keeps an explicit language', () => {
+    expect(parseFacts(makeFacts({ language: 'kotlin' })).language).toBe('kotlin');
+  });
+
+  it('accepts free-string lifetime and endpoint kind', () => {
+    const doc = makeFacts({
+      registrations: [
+        { service: 'A', implementation: 'A', lifetime: 'PerRequest', file: 'a.kt', line: 1 },
+      ],
+      endpoints: [
+        { kind: 'route', typeId: null, method: null, httpMethod: 'GET', route: '/', file: 'a.kt', line: 1 },
+      ],
+    });
+    expect(parseFacts(doc)).toEqual(doc);
   });
 });

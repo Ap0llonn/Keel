@@ -23,6 +23,7 @@ export function makeType(p: Partial<TypeFact> & { name: string }): TypeFact {
 export function makeFacts(p: Partial<FactsDocument>): FactsDocument {
   return {
     schemaVersion: 1,
+    language: 'csharp',
     solutionPath: 'Test.sln',
     projects: [],
     types: [],
