@@ -33,6 +33,8 @@ public static class FactsBuilder
                     .ToList()));
             foreach (var t in TypeExtractor.Extract(project, compilation, repoRoot, solutionIds))
                 types.TryAdd(t.Id, t);
+            registrations.AddRange(RegistrationExtractor.Extract(project, compilation, repoRoot));
+            endpoints.AddRange(EndpointExtractor.Extract(project, compilation, repoRoot));
         }
 
         return new FactsDocument(
@@ -40,8 +42,8 @@ public static class FactsBuilder
             SolutionPath: Symbols.RelativePath(Path.GetFullPath(solutionPath), repoRoot),
             Projects: projects.Values.ToList(),
             Types: types.Values.OrderBy(t => t.Id, StringComparer.Ordinal).ToList(),
-            Registrations: registrations,
-            Endpoints: endpoints,
+            Registrations: registrations.Distinct().ToList(), // multi-targeted projects load once per TFM
+            Endpoints: endpoints.Distinct().ToList(),
             Diagnostics: diagnostics);
     }
 }
