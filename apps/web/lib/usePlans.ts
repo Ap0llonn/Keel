@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlanEditError, sliceSlug, type Plan } from '@slice-planner/core';
 import { deletePlanRequest, fetchPlans, savePlanRequest, type PlanFileError } from './plansApi';
 import {
-  createPollGuard, deleteTargets, hasUnsavedWork, pendingFlushes, planReducer, renameClash, saveRequestFor,
+  createPollGuard, deleteTargets, hasUnsavedWork, pendingFlushes, planReducer, renameClash, resavesAfterConflict, saveRequestFor,
   type PlanEntry, type PlanEvent, type ResolveChoice, type SettledSave,
 } from './planSession';
 
@@ -73,7 +73,10 @@ export function usePlans(): PlansSession {
         setSaveError(null);
         dispatch({ type: 'saved', slug: key, stored: r.stored, previousSlug: req.body.previousSlug ?? entry.savedSlug });
       } else if (r.kind === 'conflict') {
+        const before = stateRef.current;
         dispatch({ type: 'conflict', slug: key, current: r.current, reason: r.reason });
+        // Status-only conflict merged into the edits: save them now (the trailing pump drains `ready`).
+        if (resavesAfterConflict(before, stateRef.current, key)) ready.current.add(key);
         if (req.force) setSaveError(r.message); // reducer turned it into an error state
       } else {
         setSaveError(r.message);

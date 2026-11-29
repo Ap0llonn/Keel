@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan, PlanComponent, StoredPlan } from '@slice-planner/core';
 import {
-  createPollGuard, deleteTargets, hasUnsavedWork, isForced, pendingFlushes, planReducer, renameClash, type PlanEntry,
+  createPollGuard, deleteTargets, hasUnsavedWork, isForced, pendingFlushes, planReducer, renameClash, resavesAfterConflict, type PlanEntry,
 } from '../lib/planSession';
 
 function plan(slice: string, extra: Partial<Plan> = {}): Plan {
@@ -129,6 +129,14 @@ describe('planReducer', () => {
       expect(s['order-item']!.plan.connections).toEqual([CONN]);
       expect(s['order-item']!.plan.components[0]!.status).toBe('in_progress');
       expect(isForced(s['order-item']!)).toBe(false);
+    });
+
+    it('asks for an immediate re-save only when the conflict merged', () => {
+      const saving = editedAndSaving(base());
+      const merged = conflictWith(saving, stored('OrderItem', 'h2', { components: [comp('in_progress')] }));
+      expect(resavesAfterConflict(saving, merged, 'order-item')).toBe(true);
+      const dialog = conflictWith(saving, stored('OrderItem', 'h2', { components: [comp('planned', 'Basket')] }));
+      expect(resavesAfterConflict(saving, dialog, 'order-item')).toBe(false);
     });
 
     it('opens the dialog when the server renamed a component', () => {

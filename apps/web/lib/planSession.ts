@@ -147,6 +147,11 @@ export function planReducer(s: State, e: PlanEvent): State {
   }
 }
 
+/** True when a conflict event merged into the entry (saving -> dirty): it must be saved again right away. */
+export function resavesAfterConflict(before: State, after: State, slug: string): boolean {
+  return before[slug]?.status === 'saving' && after[slug]?.status === 'dirty';
+}
+
 /** True while some edit is not on disk yet; closing the page now would lose it. */
 export function hasUnsavedWork(s: State): boolean {
   return Object.values(s).some((e) => e.status !== 'saved');
