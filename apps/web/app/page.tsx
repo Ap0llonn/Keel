@@ -11,7 +11,7 @@ import { MapView } from '../components/MapView';
 import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { fetchMap, requestAnalyze } from '../lib/api';
-import { connectTarget, saveIndicator } from '../lib/planning';
+import { connectTarget, inspectedPlanComponent, saveIndicator } from '../lib/planning';
 import { planningBlockedReason } from '../lib/profile';
 import { usePlanning } from '../lib/usePlanning';
 import { usePlans } from '../lib/usePlans';
@@ -75,7 +75,8 @@ export default function Page() {
   const select = (id: string | null) => {
     setSelectedId(id);
     setPlanPanel(false);
-    const slug = id && shownMap?.nodes.find((n) => n.id === id)?.planned?.slug;
+    const found = id ? shownMap?.nodes.find((n) => n.id === id) : undefined;
+    const slug = found && inspectedPlanComponent(found)?.slug;
     if (slug) planning.setPlanSlug(slug);
   };
 
@@ -126,7 +127,7 @@ export default function Page() {
     ...session.fileErrors.map((f) => `Plan file ${f.file}: ${f.message}`),
   ];
   const planEntry = planSlug ? session.entries[planSlug] : undefined;
-  const selectedPlanned = selected?.planned ?? null;
+  const selectedPlanned = selected ? inspectedPlanComponent(selected) : null;
   const plannedEntry = selectedPlanned ? session.entries[selectedPlanned.slug] : undefined;
   const plannedComponent = plannedEntry?.plan.components.find((c) => c.id === selectedPlanned?.componentId) ?? null;
   const problems = [session.error && `Plans: ${session.error}`, planning.conventionsError && `Conventions: ${planning.conventionsError}`, mapError]

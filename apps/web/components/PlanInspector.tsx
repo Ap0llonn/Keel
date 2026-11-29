@@ -3,13 +3,13 @@
 import { useState } from 'react';
 import {
   addMethod, connect, deriveTargets, disconnect, plannedNodeId, removeComponent, removeMethod, renameComponent,
-  renameSlice, setConnectionPayload, setProperties, sliceSlug, updateMethod,
+  renameSlice, setConnectionPayload, setProperties, setStatus, sliceSlug, updateMethod,
   type ArchitectureMap, type Conventions, type Plan, type PlanComponent,
 } from '@slice-planner/core';
-import { connectOptions, endpointLabel, isModelKind } from '../lib/planning';
+import { activityFor, connectOptions, endpointLabel, isModelKind, statusLabel } from '../lib/planning';
 import { roleVar } from '../lib/roles';
 import type { PlanOp } from '../lib/usePlanning';
-import { DraftInput, ErrorText, MethodEditor, NamedTypeList } from './PlanFields';
+import { ActivityList, DraftInput, ErrorText, MethodEditor, NamedTypeList, StatusSelect } from './PlanFields';
 
 interface Props {
   plan: Plan;
@@ -51,7 +51,9 @@ export function PlanInspector({ plan, slug, component, map, conventions, run, on
       <h3>{title}</h3>
       <div className="sub">
         {component && <span className="badge" style={{ ['--badge' as string]: roleVar(role) }}>{component.kind}</span>}
-        <span className="tag planned">planned</span>
+        {component
+          ? <span className={`tag status status-${component.status}`}>{component.status === 'done' && '✓ '}{statusLabel(component.status)}</span>
+          : <span className="tag planned">planned</span>}
         <span>· {plan.slice}</span>
       </div>
       <ErrorText message={error} />
@@ -63,6 +65,11 @@ export function PlanInspector({ plan, slug, component, map, conventions, run, on
             <DraftInput
               label="Class name" visibleLabel value={component.name} className="mono"
               onCommit={(name) => run(slug, (p, ctx) => renameComponent(p, component.id, name, ctx))}
+            />
+            <span className="field-label">Status</span>
+            <StatusSelect
+              label={`Status of ${component.name}`} value={component.status}
+              onChange={(status) => run(slug, (p) => setStatus(p, { componentId: component.id, status, by: 'user', at: new Date() }))}
             />
           </section>
 
@@ -90,6 +97,7 @@ export function PlanInspector({ plan, slug, component, map, conventions, run, on
                 method={m}
                 onUpdate={(patch) => run(slug, (p, ctx) => updateMethod(p, component.id, m.id, patch, ctx))}
                 onRemove={() => run(slug, (p, ctx) => removeMethod(p, component.id, m.id, ctx))}
+                onStatus={(status) => run(slug, (p) => setStatus(p, { componentId: component.id, methodId: m.id, status, by: 'user', at: new Date() }))}
               />
             ))}
             <button type="button" className="btn small" onClick={() => act((p, ctx) => addMethod(p, component.id, ctx))}>
@@ -153,6 +161,14 @@ export function PlanInspector({ plan, slug, component, map, conventions, run, on
               </select>
               <button type="submit" className="btn small" disabled={!target}>Connect</button>
             </form>
+          </section>
+
+          <section>
+            <h4>Activity</h4>
+            <ActivityList
+              entries={activityFor(plan, component.id)}
+              methodName={(id) => component.methods.find((m) => m.id === id)?.name ?? id}
+            />
           </section>
 
           <section>

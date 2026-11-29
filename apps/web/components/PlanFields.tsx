@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import type { NamedType, PlannedMethod } from '@slice-planner/core';
+import { PLAN_STATUSES, type ActivityEntry, type NamedType, type PlanStatus, type PlannedMethod } from '@slice-planner/core';
+import { statusLabel } from '../lib/planning';
 
 /** Returns the user-readable reason an edit was refused, or null when it was applied. */
 export type Commit<T> = (value: T) => string | null;
@@ -124,13 +125,53 @@ interface MethodProps {
   method: PlannedMethod;
   onUpdate: Commit<Partial<Omit<PlannedMethod, 'id' | 'status'>>>;
   onRemove: () => string | null;
+  onStatus: Commit<PlanStatus>;
 }
 
-export function MethodEditor({ method, onUpdate, onRemove }: MethodProps) {
+export function StatusSelect({ label, value, onChange }: { label: string; value: PlanStatus; onChange: Commit<PlanStatus> }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="status-select">
+      <select
+        aria-label={label} className={`field status-${value}`} value={value}
+        onChange={(e) => setError(onChange(e.target.value as PlanStatus))}
+      >
+        {PLAN_STATUSES.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+      </select>
+      <ErrorText message={error} />
+    </div>
+  );
+}
+
+/** Who changed what and when; method entries are prefixed with the method name. */
+export function ActivityList({ entries, methodName }: { entries: ActivityEntry[]; methodName: (id: string) => string }) {
+  if (entries.length === 0) return <p className="empty">No activity yet</p>;
+  return (
+    <ul className="activity">
+      {entries.map((a, i) => (
+        <li key={i}>
+          <div className="activity-head">
+            <span className="activity-by">{a.by === 'agent' ? 'AI' : 'You'}</span>
+            <span className="muted">{new Date(a.at).toLocaleString()}</span>
+          </div>
+          <div>
+            {a.methodId && <span className="mono">{methodName(a.methodId)}: </span>}
+            {statusLabel(a.status)}
+          </div>
+          {a.note !== '' && <div className="muted">{a.note}</div>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function MethodEditor({ method, onUpdate, onRemove, onStatus }: MethodProps) {
   const [error, setError] = useState<string | null>(null);
   return (
     <fieldset className="method">
       <legend className="mono">{method.name}({method.params.map((p) => `${p.type} ${p.name}`).join(', ')}): {method.returnType}</legend>
+      <span className="field-label">Status</span>
+      <StatusSelect label={`Status of ${method.name}`} value={method.status} onChange={onStatus} />
       <DraftInput label="Method name" visibleLabel value={method.name} onCommit={(name) => onUpdate({ name })} className="mono" />
       <span className="field-label">Parameters</span>
       <NamedTypeList what="parameter" newName="arg" items={method.params} onChange={(params) => onUpdate({ params })} />

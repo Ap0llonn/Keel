@@ -5,12 +5,13 @@ import {
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react';
 import { createContext, memo, useContext, useEffect, useMemo } from 'react';
-import type { PlanningMap, PlanningNode } from '@slice-planner/core';
+import type { PlanStatus, PlanningMap, PlanningNode } from '@slice-planner/core';
 import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, UNASSIGNED } from '../lib/layout';
 import { displayName } from '../lib/names';
+import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
 
-type TypeData = { node: PlanningNode; role: string };
+type TypeData = { node: PlanningNode; role: string; slice: string | null };
 type BandData = { name: string; width: number; height: number; alt: boolean; planned: boolean };
 type ColumnData = { name: string; role: string };
 type SlotData = { slug: string; row: string; lane: string; role: string };
@@ -23,16 +24,20 @@ const AddContext = createContext<(slug: string, kind: string) => void>(() => {})
  * untouched nodes, so their memoized TypeNode does not re-render.
  */
 const typeDataCache = new WeakMap<TypeData['node'], TypeData>();
-function typeDataOf(node: TypeData['node'], role: string): TypeData {
+function typeDataOf(node: TypeData['node'], role: string, slice: string | null): TypeData {
   const hit = typeDataCache.get(node);
-  if (hit && hit.role === role) return hit;
-  const data: TypeData = { node, role };
+  if (hit && hit.role === role && hit.slice === slice) return hit;
+  const data: TypeData = { node, role, slice };
   typeDataCache.set(node, data);
   return data;
 }
 
+function StatusChip({ status }: { status: PlanStatus }) {
+  return <span className={`tag status status-${status}`}>{status === 'done' && '✓ '}{statusLabel(status)}</span>;
+}
+
 const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
-  const { node, role } = data;
+  const { node, role, slice } = data;
   const stubs = node.methods.filter((m) => m.bodyKind === 'notImplemented').length;
   // Selection/dimming come from the wrapper's className so this stays memoized on clicks.
   const cls = ['type-node', node.typeKind === 'interface' && 'interface', node.planned && 'planned', node.missing && 'missing']
@@ -46,7 +51,7 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
       <div className="meta">
         {node.planned ? (
           <>
-            <span className="tag planned">planned</span>
+            <StatusChip status={node.planned.status} />
             <span>{node.plannedMethodCount} methods</span>
           </>
         ) : (
@@ -54,6 +59,8 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
             <span>{node.typeKind}</span>
             <span>{node.methods.length} methods</span>
             {stubs > 0 && <span className="stub">{stubs} TODO</span>}
+            {node.folded && <StatusChip status={node.folded.status} />}
+            {node.folded && slice && <span className="tag planned">in plan {slice}</span>}
             {node.plannedMethodCount > 0 && <span className="tag planned">+{node.plannedMethodCount} planned</span>}
             {node.missing && <span className="tag missing">missing</span>}
           </>
@@ -129,6 +136,7 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
     const roleOf = new Map(map.lanes.map((l) => [l.kind, l.role]));
     const byId = new Map(map.nodes.map((n) => [n.id, n]));
     const planned = new Set(map.plannedRows.map((r) => r.name));
+    const sliceNames = new Map(map.plannedRows.map((r) => [r.slug, r.name]));
     const width = layout.columns.length * LANE_W;
     const background: Node[] = [
       ...layout.rows.map((r, i) => ({
@@ -146,7 +154,7 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
       const node = byId.get(p.id)!;
       return {
         id: p.id, type: 'type', position: { x: p.x, y: p.y },
-        data: typeDataOf(node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other'),
+        data: typeDataOf(node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other', node.folded ? (sliceNames.get(node.folded.slug) ?? node.folded.slug) : null),
         width: NODE_W, height: NODE_H, draggable: false,
       };
     });

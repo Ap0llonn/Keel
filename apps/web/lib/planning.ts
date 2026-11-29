@@ -1,6 +1,6 @@
 import {
   canonicalTypeId, sliceSlug,
-  type ArchitectureMap, type Conventions, type EditContext, type Plan, type PlanningNode,
+  type ActivityEntry, type ArchitectureMap, type Conventions, type PlanStatus, type EditContext, type Plan, type PlanningNode,
 } from '@slice-planner/core';
 import { displayName } from './names';
 import type { PlanEntry } from './planSession';
@@ -70,4 +70,23 @@ export function plannedOnExisting(map: ArchitectureMap, plans: Plan[], nodeId: s
     const component = plan.components.find((c) => c.origin === 'existing' && c.name === canonical);
     return component ? [{ plan, slug: sliceSlug(plan.slice), component }] : [];
   });
+}
+
+const STATUS_LABELS: Record<PlanStatus, 'Planned' | 'In progress' | 'Implemented' | 'Done'> = {
+  planned: 'Planned', in_progress: 'In progress', implemented: 'Implemented', done: 'Done',
+};
+export const statusLabel = (s: PlanStatus) => STATUS_LABELS[s];
+
+/** Activity on a component and its methods, newest first. */
+export function activityFor(plan: Plan, componentId: string): ActivityEntry[] {
+  return plan.activity.filter((a) => a.componentId === componentId)
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => (x.a.at < y.a.at ? 1 : x.a.at > y.a.at ? -1 : y.i - x.i))
+    .map((x) => x.a);
+}
+
+/** The plan component a node opens in the plan inspector: its own, or the one folded onto it. */
+export function inspectedPlanComponent(node: PlanningNode): { slug: string; componentId: string } | null {
+  const src = node.planned ?? node.folded;
+  return src ? { slug: src.slug, componentId: src.componentId } : null;
 }

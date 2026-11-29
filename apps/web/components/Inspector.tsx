@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import {
-  planMethodOnExisting, removeComponent, removeMethod, sliceSlug, updateMethod,
+  planMethodOnExisting, removeComponent, removeMethod, setStatus, sliceSlug, updateMethod,
   type ArchitectureMap, type Plan, type PlanningMap, type PlanningNode,
 } from '@slice-planner/core';
 import { displayName } from '../lib/names';
@@ -94,6 +94,7 @@ export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
                 method={m}
                 onUpdate={(patch) => planning.run(slug, (p, ctx) => updateMethod(p, component.id, m.id, patch, ctx))}
                 onRemove={() => planning.run(slug, (p, ctx) => removeMethod(p, component.id, m.id, ctx))}
+                onStatus={(status) => planning.run(slug, (p) => setStatus(p, { componentId: component.id, methodId: m.id, status, by: 'user', at: new Date() }))}
               />
             ))}
           </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchitectureMap, MapNode, Plan, PlanningNode } from '@slice-planner/core';
-import { connectOptions, connectTarget, editContextFor, plannedOnExisting, saveIndicator } from '../lib/planning';
+import { activityFor, connectOptions, connectTarget, editContextFor, inspectedPlanComponent, plannedOnExisting, saveIndicator, statusLabel } from '../lib/planning';
 import type { PlanEntry } from '../lib/planSession';
 
 const node = (id: string, row: string, typeKind: MapNode['typeKind'] = 'class'): MapNode => ({
@@ -12,7 +12,7 @@ const map: ArchitectureMap = {
   edges: [{ from: 'App.UserRepository', to: 'App.IUserRepository', kind: 'implements' }],
 };
 const plan = (slice: string, extra: Partial<Plan> = {}): Plan => ({
-  schemaVersion: 1, slice, createdAt: '', updatedAt: '', components: [], connections: [], ...extra,
+  schemaVersion: 1, slice, createdAt: '', updatedAt: '', components: [], connections: [], activity: [], ...extra,
 });
 const comp = (id: string, name: string, origin: 'new' | 'existing' = 'new') => ({
   id, origin, kind: 'Repository', name, stem: origin === 'new' ? 'Order' : null, methods: [], properties: [], status: 'planned' as const,
@@ -72,5 +72,30 @@ describe('editContextFor', () => {
   it('passes every other plan for name checks', () => {
     const ctx = editContextFor(map, {} as never, [plan('Order'), plan('Invoice')], 'order');
     expect(ctx.otherPlans.map((p) => p.slice)).toEqual(['Invoice']);
+  });
+});
+
+describe('statusLabel', () => {
+  it('names each status', () => {
+    expect(['planned', 'in_progress', 'implemented', 'done'].map((s) => statusLabel(s as never)))
+      .toEqual(['Planned', 'In progress', 'Implemented', 'Done']);
+  });
+});
+
+describe('activityFor', () => {
+  const e = (at: string, componentId: string, methodId: string | null) =>
+    ({ at, by: 'agent' as const, componentId, methodId, status: 'done' as const, note: '' });
+  it('lists a component and its methods newest first, without other components', () => {
+    const p = plan('A', { activity: [e('2026-01-01T00:00:00Z', 'c1', null), e('2026-01-03T00:00:00Z', 'c2', null), e('2026-01-02T00:00:00Z', 'c1', 'm1')] });
+    expect(activityFor(p, 'c1').map((x) => x.at)).toEqual(['2026-01-02T00:00:00Z', '2026-01-01T00:00:00Z']);
+  });
+});
+
+describe('inspectedPlanComponent', () => {
+  const base = { ...node('App.X', 'User'), planned: null, folded: null, plannedMethodCount: 0, missing: false } as PlanningNode;
+  it('reads planned and folded nodes, and null for plain ones', () => {
+    expect(inspectedPlanComponent(base)).toBeNull();
+    expect(inspectedPlanComponent({ ...base, planned: { slug: 'a', componentId: 'c1' } as never })).toEqual({ slug: 'a', componentId: 'c1' });
+    expect(inspectedPlanComponent({ ...base, folded: { slug: 'b', componentId: 'c2', status: 'done' } })).toEqual({ slug: 'b', componentId: 'c2' });
   });
 });
