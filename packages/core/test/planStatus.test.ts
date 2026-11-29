@@ -62,7 +62,7 @@ describe('setStatus', () => {
     const c = sup(plan);
     expect(() => setStatus(plan, agent(c.id, null, 'done'))).toThrow(/marks items done after review/);
     const done = setStatus(plan, { componentId: c.id, status: 'done', by: 'user', at: later });
-    expect(() => setStatus(done, agent(c.id, null, 'in_progress'))).toThrow(/ask them to reopen it/);
+    expect(() => setStatus(done, agent(c.id, null, 'in_progress'))).toThrow(/marked done by the user; ask them to reopen it/);
     const reopened = setStatus(done, { componentId: c.id, status: 'in_progress', by: 'user', at: later });
     expect(sup(reopened).status).toBe('in_progress');
   });

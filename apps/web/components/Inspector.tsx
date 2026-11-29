@@ -6,10 +6,10 @@ import {
   type ArchitectureMap, type Plan, type PlanningMap, type PlanningNode,
 } from '@slice-planner/core';
 import { displayName } from '../lib/names';
-import { plannedOnExisting } from '../lib/planning';
+import { activityFor, plannedOnExisting } from '../lib/planning';
 import { roleVar } from '../lib/roles';
 import type { PlanOp } from '../lib/usePlanning';
-import { ErrorText, MethodEditor } from './PlanFields';
+import { ActivityList, ErrorText, MethodEditor, StatusSelect } from './PlanFields';
 
 interface Props {
   /** The map as shown (plans merged in). */
@@ -87,6 +87,10 @@ export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
                 onClick={() => act(slug, (p, ctx) => removeComponent(p, component.id, ctx), { immediate: true })}
               >Remove from {plan.slice}</button>
             </div>
+            <StatusSelect
+              label={`Status of ${displayName(node.name)} in ${plan.slice}`} value={component.status}
+              onChange={(status) => planning.run(slug, (p) => setStatus(p, { componentId: component.id, status, by: 'user', at: new Date() }))}
+            />
             {component.methods.length === 0 && <p className="empty">Referenced by the plan, no methods planned</p>}
             {component.methods.map((m) => (
               <MethodEditor
@@ -97,6 +101,11 @@ export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
                 onStatus={(status) => planning.run(slug, (p) => setStatus(p, { componentId: component.id, methodId: m.id, status, by: 'user', at: new Date() }))}
               />
             ))}
+            <h4>Activity</h4>
+            <ActivityList
+              entries={activityFor(plan, component.id)}
+              methodName={(id) => component.methods.find((m) => m.id === id)?.name ?? id}
+            />
           </div>
         ))}
       </section>

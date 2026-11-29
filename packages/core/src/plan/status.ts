@@ -28,7 +28,7 @@ export function setStatus(plan: Plan, a: SetStatusInput): Plan {
       throw new PlanEditError('The agent cannot mark an item done; the user marks items done after review.');
     }
     if (current === 'done') {
-      throw new PlanEditError('This item is done; ask them to reopen it before changing it.');
+      throw new PlanEditError('This item was marked done by the user; ask them to reopen it before changing it.');
     }
   }
   const at = a.at.toISOString();

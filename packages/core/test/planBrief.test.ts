@@ -31,6 +31,14 @@ describe('buildBrief', () => {
     expect(brief).toContain('update_status');
     expect(brief).toContain('never set `done`');
     expect(brief).toContain('note');
+    expect(brief).toMatch(/all of a component's methods are implemented.*`update_status` on the component.*`implemented`/);
+  });
+
+  it('tags done components in the registration lines', () => {
+    const { brief, details } = fixture((p) => ({ ...p, components: p.components.map((c) => (c.name === 'OrderSupervisor' ? { ...c, status: 'done' as const } : c)) }));
+    const reg = details.components.find((c) => c.name === 'OrderSupervisor')!.registration!;
+    const line = brief.split('\n').find((l) => l.includes(reg.line) && l.startsWith('- In '))!;
+    expect(line).toContain('(done, skip)');
   });
 
   it('lists the interface before its class with path, namespace and examples', () => {

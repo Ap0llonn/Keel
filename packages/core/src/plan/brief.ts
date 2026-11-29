@@ -41,6 +41,7 @@ export function buildBrief(details: PlanDetails, profile: Profile): string {
     '- Do not rename or restructure existing code beyond the listed changes.',
     '- Call `update_status` with status `in_progress` on a component when you start it.',
     '- After each method compiles, call `update_status` with status `implemented` for that method.',
+    "- When all of a component's methods are implemented (or, for a component without methods, when its file is written), call `update_status` on the component with status `implemented`.",
     '- You may mark work `implemented`, but never set `done`; only the user does.',
     '- If the plan is wrong or incomplete, keep going where possible and say what differs in the status `note` instead of improvising silently.',
     '- Items marked "(done, skip)" are finished; leave them alone.',
@@ -87,7 +88,7 @@ export function buildBrief(details: PlanDetails, profile: Profile): string {
   }
   if (registrations.length) {
     out.push('Registrations:', '');
-    for (const c of registrations) out.push(`- In ${code(c.registration!.file)} add ${code(c.registration!.line)}`);
+    for (const c of registrations) out.push(`- In ${code(c.registration!.file)} add ${code(c.registration!.line)}${doneTag(c.status)}`);
   }
 
   if (notPlaceable.length) {

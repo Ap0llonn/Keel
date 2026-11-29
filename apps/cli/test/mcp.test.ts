@@ -163,6 +163,18 @@ describe('slice-planner MCP server', () => {
     }
   });
 
+  it('update_status resolves ids without conventions.json, but names need it', async () => {
+    const { root, plan } = await makeRepo({ conventions: false });
+    client = await connect(root);
+    const sup = plan.components.find((c) => c.name === 'OrderSupervisor')!;
+    const ok = await call(client, 'update_status', { slug: 'order', component: sup.id, method: sup.methods[0]!.id, status: 'implemented' });
+    expect(ok.isError).toBe(false);
+    expect(JSON.parse(ok.text)).toMatchObject({ componentId: sup.id, methodId: sup.methods[0]!.id, status: 'implemented' });
+    const named = await call(client, 'update_status', { slug: 'order', component: 'OrderSupervisor', status: 'in_progress' });
+    expect(named.isError).toBe(true);
+    expect(named.text).toContain('slice-planner analyze');
+  });
+
   it('still answers without a map, with a warning', async () => {
     client = await connect((await makeRepo({ map: false })).root);
     expect((await call(client, 'get_plan', { slug: 'order' })).isError).toBe(false);

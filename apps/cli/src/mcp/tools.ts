@@ -101,8 +101,12 @@ export interface UpdateStatusArgs {
 export function updateStatusTool(repoRoot: string, a: UpdateStatusArgs): Promise<ToolReply> {
   return guard(async () => {
     const { plan } = await loadPlan(repoRoot, a.slug);
-    const conventions = await loadConventions(repoRoot);
-    const target = resolveStatusTarget(plan, conventions, a.component, a.method);
+    // Ids resolve against the plan alone; conventions are only needed to match names.
+    const byId = plan.components.find((c) => c.id === a.component);
+    const idsOnly = byId !== undefined && (!a.method || byId.methods.some((m) => m.id === a.method));
+    const target = idsOnly
+      ? { componentId: byId.id, methodId: a.method || null }
+      : resolveStatusTarget(plan, await loadConventions(repoRoot), a.component, a.method);
     const saved = await updatePlan(repoRoot, a.slug, (current) =>
       setStatus(current, { ...target, status: a.status, note: a.note, by: 'agent', at: new Date() }));
     return json({
