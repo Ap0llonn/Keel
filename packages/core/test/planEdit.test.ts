@@ -50,6 +50,24 @@ describe('plan edits', () => {
       .toThrow(PlanEditError);
   });
 
+  it('refuses a slice name whose file name would clash with a plan or a map row', () => {
+    const { ctx, plan } = fixture();
+    expect(() => renameSlice(plan, 'In_voice', { ...ctx, otherPlans: [{ ...plan, slice: 'InVoice' }] }))
+      .toThrow(/in-voice/);
+    expect(() => renameSlice(plan, 'User_', ctx)).toThrow(PlanEditError);
+    expect(() => createSlicePlan({ slice: 'Order_', ops: [], now }, ctx.map, ctx.conventions, [plan]))
+      .toThrow(PlanEditError);
+  });
+
+  it('rewrites connection payloads when renaming the slice', () => {
+    const { ctx, plan } = fixture();
+    const k = plan.connections[0]!;
+    const withPayload = setConnectionPayload(plan, k.id, 'List<OrderDto>', ctx);
+    const out = renameSlice(withPayload, 'Invoice', ctx);
+    expect(out.connections.find((x) => x.id === k.id)!.payload).toBe('List<InvoiceDto>');
+    expect(out.connections.map((x) => x.id)).toEqual(withPayload.connections.map((x) => x.id));
+  });
+
   it('refuses a slice rename that would duplicate a component name', () => {
     const { ctx, plan } = fixture();
     const renamed = renameComponent(plan, byName(plan, 'OrderRepository').id, 'InvoiceSupervisor', ctx);

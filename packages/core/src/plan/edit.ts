@@ -2,7 +2,7 @@ import type { Conventions } from '../conventions/schema.js';
 import type { ArchitectureMap } from '../map/buildMap.js';
 import { PlanEditError } from './errors.js';
 import { assertSliceNameAvailable } from './sliceName.js';
-import { isIdentifier, type NamedType, type Plan, type PlanComponent, type PlannedMethod } from './schema.js';
+import { isIdentifier, type NamedType, type Plan, type PlanComponent, type PlanConnection, type PlannedMethod } from './schema.js';
 import { applyPattern, substituteStem } from './words.js';
 
 export interface EditContext { map: ArchitectureMap; conventions: Conventions; otherPlans: Plan[]; now: Date }
@@ -69,6 +69,9 @@ export function renameSlice(plan: Plan, slice: string, ctx: EditContext): Plan {
       properties: c.properties.map(rewrite),
     };
   });
+  const connections = plan.connections.map((k): PlanConnection => (
+    k.payload === null ? k : { ...k, payload: substituteStem(k.payload, old, slice) }
+  ));
   const seen = new Set<string>();
   for (const c of components) {
     if (seen.has(c.name)) {
@@ -76,7 +79,7 @@ export function renameSlice(plan: Plan, slice: string, ctx: EditContext): Plan {
     }
     seen.add(c.name);
   }
-  return touch(plan, ctx, { slice, components });
+  return touch(plan, ctx, { slice, components, connections });
 }
 
 export function addComponent(plan: Plan, kind: string, ctx: EditContext): Plan {

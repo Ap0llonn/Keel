@@ -74,4 +74,27 @@ describe('mergePlansIntoMap', () => {
     expect(f.plannedRows).toEqual([{ name: 'Invoice', slug: 'invoice' }]);
     expect(f.nodes).toEqual([]);
   });
+
+  it('keeps the identity of existing nodes a plan edit does not touch', () => {
+    const { map, conventions, plan } = fixture();
+    const first = mergePlansIntoMap(map, [plan], conventions);
+    const repo = plan.components.find((c) => c.name === 'OrderRepository')!;
+    const edited: Plan = {
+      ...plan,
+      components: plan.components.map((c) => (c.id === repo.id ? { ...c, name: 'OrderStore' } : c)),
+    };
+    const second = mergePlansIntoMap(map, [edited], conventions);
+    const existing = map.nodes.map((n) => n.id);
+    for (const id of existing) {
+      expect(second.nodes.find((n) => n.id === id)).toBe(first.nodes.find((n) => n.id === id));
+    }
+    expect(second.nodes.find((n) => n.id === REPO)).toMatchObject({ plannedMethodCount: 1, methodsFrom: ['order'] });
+
+    const more = planMethodOnExisting(edited, REPO, { map, conventions, otherPlans: [], now });
+    const third = mergePlansIntoMap(map, [more], conventions);
+    expect(third.nodes.find((n) => n.id === REPO)).not.toBe(second.nodes.find((n) => n.id === REPO));
+    expect(third.nodes.find((n) => n.id === REPO)!.plannedMethodCount).toBe(2);
+    const untouched = existing.filter((id) => id !== REPO);
+    for (const id of untouched) expect(third.nodes.find((n) => n.id === id)).toBe(first.nodes.find((n) => n.id === id));
+  });
 });

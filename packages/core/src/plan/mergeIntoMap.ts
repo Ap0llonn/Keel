@@ -24,29 +24,47 @@ export const plannedNodeId = (slug: string, componentId: string): string => `pla
 
 const lastSegment = (id: string) => id.split('.').pop() ?? id;
 
+/**
+ * Per map node, the PlanningNode last built for it and what its plan fields were, so that a merge after a plan
+ * edit hands back the same object for every existing node the edit did not touch (keeping memoized views cheap).
+ */
+const existingNodeCache = new WeakMap<MapNode, { key: string; node: PlanningNode }>();
+
+function existingNode(n: MapNode, count: number, from: string[] | undefined): PlanningNode {
+  const key = `${count}|${from?.join(',') ?? ''}`;
+  const hit = existingNodeCache.get(n);
+  if (hit && hit.key === key) return hit.node;
+  const node: PlanningNode = { ...n, planned: null, plannedMethodCount: count, missing: false };
+  if (from) node.methodsFrom = from;
+  existingNodeCache.set(n, { key, node });
+  return node;
+}
+
 export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventions: Conventions): PlanningMap {
   const sorted = [...plans].sort((a, b) => a.slice.localeCompare(b.slice));
-  const nodes = new Map<string, PlanningNode>();
-  for (const n of map.nodes) nodes.set(n.id, { ...n, planned: null, plannedMethodCount: 0, missing: false });
+  const mapNodes = new Map<string, MapNode>(map.nodes.map((n) => [n.id, n]));
+  /** Every node in order; existing and missing ones hold `null` until their plan fields are known. */
+  const nodes = new Map<string, PlanningNode | null>(map.nodes.map((n) => [n.id, null]));
+  /** Plan fields of existing references, and the row a reference outside the map is shown in. */
+  const onExisting = new Map<string, { count: number; from?: string[]; row: string }>();
   const edges: PlanningEdge[] = [...map.edges];
   const planRows: { name: string }[] = [];
   const plannedRows: { name: string; slug: string }[] = [];
+  const rowNames = new Set(map.rows.map((r) => r.name));
 
-  const ensureExisting = (id: string, row: string): PlanningNode => {
-    let node = nodes.get(id);
-    if (!node) {
-      node = {
-        id, name: lastSegment(id), kind: null, lane: null, row, typeKind: 'class', file: '', methods: [],
-        properties: [], dependencies: [], planned: null, plannedMethodCount: 0, missing: true,
-      };
-      nodes.set(id, node);
+  const ensureExisting = (id: string, row: string): { count: number; from?: string[] } => {
+    let acc = onExisting.get(id);
+    if (!acc) {
+      onExisting.set(id, (acc = { count: 0, row }));
+      if (!nodes.has(id)) nodes.set(id, null);
     }
-    return node;
+    return acc;
   };
 
   for (const plan of sorted) {
     const slug = sliceSlug(plan.slice);
-    if (!map.rows.some((r) => r.name === plan.slice) && !planRows.some((r) => r.name === plan.slice)) {
+    if (!rowNames.has(plan.slice)) {
+      rowNames.add(plan.slice);
       planRows.push({ name: plan.slice });
     }
     plannedRows.push({ name: plan.slice, slug });
@@ -64,14 +82,14 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
         });
       } else {
         endpoint.set(c.id, c.name);
-        const node = ensureExisting(c.name, plan.slice);
-        node.plannedMethodCount += c.methods.length;
-        if (c.methods.length > 0) node.methodsFrom = [...(node.methodsFrom ?? []), slug];
+        const acc = ensureExisting(c.name, plan.slice);
+        acc.count += c.methods.length;
+        if (c.methods.length > 0) acc.from = [...(acc.from ?? []), slug];
       }
     }
     for (const k of plan.connections) {
-      const from = endpoint.get(k.from) ?? ensureExisting(k.from, plan.slice).id;
-      const to = endpoint.get(k.to) ?? ensureExisting(k.to, plan.slice).id;
+      const from = endpoint.get(k.from) ?? (ensureExisting(k.from, plan.slice), k.from);
+      const to = endpoint.get(k.to) ?? (ensureExisting(k.to, plan.slice), k.to);
       edges.push({ from, to, kind: 'planned', payload: k.payload });
     }
   }
@@ -79,7 +97,25 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
   const rows = [...map.rows];
   const otherAt = rows.findIndex((r) => r.name === OTHER_ROW);
   rows.splice(otherAt === -1 ? rows.length : otherAt, 0, ...planRows);
-  return { ...map, rows, nodes: [...nodes.values()], edges, plannedRows };
+  const out: PlanningNode[] = [];
+  for (const [id, node] of nodes) {
+    if (node) {
+      out.push(node);
+      continue;
+    }
+    const acc = onExisting.get(id);
+    const n = mapNodes.get(id);
+    if (n) {
+      out.push(existingNode(n, acc?.count ?? 0, acc?.from));
+    } else {
+      out.push({
+        id, name: lastSegment(id), kind: null, lane: null, row: acc!.row, typeKind: 'class', file: '', methods: [],
+        properties: [], dependencies: [], planned: null, plannedMethodCount: acc!.count, missing: true,
+        ...(acc!.from ? { methodsFrom: acc!.from } : {}),
+      });
+    }
+  }
+  return { ...map, rows, nodes: out, edges, plannedRows };
 }
 
 /** Only one plan: its row, the existing nodes it connects to or plans methods on, and the edges between them. */

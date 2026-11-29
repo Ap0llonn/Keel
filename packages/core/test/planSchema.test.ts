@@ -62,6 +62,22 @@ describe('parsePlan', () => {
     expect(problemsOf(plan).join('\n')).toMatch(/duplicate/i);
   });
 
+  it('rejects duplicate method ids within a component and duplicate connection ids', () => {
+    const plan = validPlan();
+    const m = plan.components[0]!.methods[0]!;
+    plan.components[0]!.methods.push({ ...m, name: 'Other' });
+    plan.connections.push({ id: 'k1', from: 'c2', to: 'c1', payload: null });
+    const problems = problemsOf(plan);
+    expect(problems).toContain('components.0.methods.1.id: duplicate method id "m1"');
+    expect(problems).toContain('connections.1.id: duplicate connection id "k1"');
+  });
+
+  it('accepts the same method id in two components', () => {
+    const plan = validPlan();
+    plan.components[1]!.methods.push({ ...plan.components[0]!.methods[0]! });
+    expect(parsePlan(plan)).toEqual(plan);
+  });
+
   it('rejects non-identifier slice, method, param and property names', () => {
     const slice = { ...validPlan(), slice: 'Order Item' };
     expect(problemsOf(slice).join('\n')).toContain('slice');

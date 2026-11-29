@@ -95,6 +95,20 @@ const PlanSchema = z.object({
       ctx.addIssue({ code: 'custom', path: ['components', i, 'id'], message: `duplicate component id "${c.id}"` });
     }
     seen.add(c.id);
+    const methodIds = new Set<string>();
+    c.methods.forEach((m, j) => {
+      if (methodIds.has(m.id)) {
+        ctx.addIssue({ code: 'custom', path: ['components', i, 'methods', j, 'id'], message: `duplicate method id "${m.id}"` });
+      }
+      methodIds.add(m.id);
+    });
+  });
+  const connectionIds = new Set<string>();
+  p.connections.forEach((k, i) => {
+    if (connectionIds.has(k.id)) {
+      ctx.addIssue({ code: 'custom', path: ['connections', i, 'id'], message: `duplicate connection id "${k.id}"` });
+    }
+    connectionIds.add(k.id);
   });
 });
 
