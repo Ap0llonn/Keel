@@ -7,7 +7,7 @@ import {
 import { createPortal } from 'react-dom';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PlanStatus, PlanningMap, PlanningNode } from '@keel/core';
-import { columnStackIndex, edgeHandles, HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W } from '../lib/layout';
+import { CHIP_H, chipIdsOf, columnStackIndex, edgeHandles, HEADER_H, layoutMap, NODE_H, NODE_W } from '../lib/layout';
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
@@ -17,7 +17,9 @@ import { edgeViolations, violationEdge, violationIndex } from '../lib/violations
 /** `alsoIn`: the other rows a shared type is drawn in (see lib/shared), null when it is drawn once. */
 type TypeData = { node: PlanningNode; role: string; slice: string | null; iface: PlanningNode | null; alsoIn: string[] | null };
 type BandData = { name: string; width: number; height: number; alt: boolean; planned: boolean };
-type ColumnData = { name: string; role: string };
+type ColumnData = { name: string; role: string; width: number };
+/** A data type drawn as a small chip: no links, still clickable. */
+type ChipData = { node: PlanningNode; role: string };
 type SlotData = { slug: string; row: string; kinds: string[]; role: string };
 
 /** Lets the "+" slots call back without putting callbacks in node data (keeps nodes memoized). */
@@ -35,6 +37,15 @@ function typeDataOf(
   if (hit && hit.role === role && hit.slice === slice && hit.iface === iface && hit.alsoIn?.join() === alsoIn?.join()) return hit;
   const data: TypeData = { node, role, slice, iface, alsoIn };
   typeDataCache.set(node, data);
+  return data;
+}
+
+const chipDataCache = new WeakMap<ChipData['node'], ChipData>();
+function chipDataOf(node: ChipData['node'], role: string): ChipData {
+  const hit = chipDataCache.get(node);
+  if (hit && hit.role === role) return hit;
+  const data: ChipData = { node, role };
+  chipDataCache.set(node, data);
   return data;
 }
 
@@ -95,6 +106,16 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
   );
 });
 
+const ChipNode = memo(function ChipNode({ data }: NodeProps<Node<ChipData>>) {
+  const { node, role } = data;
+  return (
+    <div className="chip-node" style={{ ['--node-color' as string]: roleVar(role) }} title={node.id}>
+      <span className="name">{displayName(node.name)}</span>
+      <span className="kind">{node.kind ?? node.typeKind}</span>
+    </div>
+  );
+});
+
 function BandNode({ data }: NodeProps<Node<BandData>>) {
   return (
     <div
@@ -108,7 +129,7 @@ function BandNode({ data }: NodeProps<Node<BandData>>) {
 
 function ColumnNode({ data }: NodeProps<Node<ColumnData>>) {
   return (
-    <div className="column-node" style={{ width: LANE_W, height: HEADER_H, ['--col-color' as string]: roleVar(data.role) }}>
+    <div className="column-node" style={{ width: data.width, height: HEADER_H, ['--col-color' as string]: roleVar(data.role) }}>
       <span className="kind">{data.name}</span>
       <span className="role">{ROLE_LABEL[data.role] ?? data.role}</span>
     </div>
@@ -175,7 +196,7 @@ function SlotNode({ data }: NodeProps<Node<SlotData>>) {
   );
 }
 
-const nodeTypes = { type: TypeNode, band: BandNode, column: ColumnNode, slot: SlotNode };
+const nodeTypes = { type: TypeNode, chip: ChipNode, band: BandNode, column: ColumnNode, slot: SlotNode };
 
 /** A smoothstep edge that breaks a rule; the SVG title on its group shows the messages over the path and the label. */
 function ViolationEdge(props: EdgeProps) {
@@ -218,7 +239,8 @@ interface Props {
 }
 
 export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
-  const layout = useMemo(() => layoutMap(map), [map]);
+  const chipIds = useMemo(() => chipIdsOf(map.nodes, map.violations, originOf), [map, originOf]);
+  const layout = useMemo(() => layoutMap(map, chipIds), [map, chipIds]);
   // Copies of a shared type are the same type: every callback and highlight works on the real id.
   const origin = (id: string) => originOf.get(id) ?? id;
 
@@ -228,7 +250,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
     const byId = new Map(map.nodes.map((n) => [n.id, n]));
     const planned = new Set(map.plannedRows.map((r) => r.name));
     const sliceNames = new Map(map.plannedRows.map((r) => [r.slug, r.name]));
-    const width = layout.columns.length * LANE_W;
+    const width = layout.columns.reduce((sum, c) => sum + c.width, 0);
     const background: Node[] = [
       ...layout.rows.map((r, i) => ({
         id: `band:${r.name}`, type: 'band', position: { x: 0, y: r.y },
@@ -237,7 +259,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       })),
       ...layout.columns.map((c) => ({
         id: `col:${c.column}`, type: 'column', position: { x: c.x, y: 0 },
-        data: { name: c.label, role: c.role },
+        data: { name: c.label, role: c.role, width: c.width },
         selectable: false, draggable: false, focusable: false, connectable: false, zIndex: -1,
       })),
     ];
@@ -255,12 +277,20 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
         width: NODE_W, height: NODE_H, draggable: false,
       };
     });
+    const chipNodes: Node[] = layout.chips.map((p) => {
+      const node = byId.get(p.id)!;
+      return {
+        id: p.id, type: 'chip', position: { x: p.x, y: p.y },
+        data: chipDataOf(node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other'),
+        width: p.width, height: CHIP_H, draggable: false, connectable: false,
+      };
+    });
     const slots: Node[] = layout.slots.filter((s) => s.kinds.length > 0).map((s) => ({
       id: `slot:${s.slug}:${s.column}`, type: 'slot', position: { x: s.x, y: s.y },
       data: { slug: s.slug, row: s.row, kinds: s.kinds, role: roleOf.get(s.kinds[0]!) ?? 'other' },
       width: NODE_W, height: NODE_H, selectable: false, draggable: false, focusable: false, connectable: false,
     }));
-    return [...background, ...typeNodes, ...slots];
+    return [...background, ...typeNodes, ...chipNodes, ...slots];
   }, [map, layout, interfaceOf, originOf, rowsOf]);
 
   const { nodes, edges } = useMemo(() => {
@@ -273,7 +303,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       }
     }
     const nodes = selectedId === null ? baseNodes : baseNodes.map((n) =>
-      n.type !== 'type' ? n
+      n.type !== 'type' && n.type !== 'chip' ? n
       : real(n.id) === selectedId ? { ...n, className: 'is-selected' }
       : neighbours.has(n.id) ? n
       : { ...n, className: 'is-dimmed' });
@@ -281,7 +311,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
     const index = violationIndex(map);
     const positions = new Map(layout.nodes.map((p) => [p.id, p]));
     const stack = columnStackIndex(layout.nodes);
-    const edges: Edge[] = map.edges.map((e, i) => {
+    const edges: Edge[] = map.edges.filter((e) => !chipIds.has(e.from) && !chipIds.has(e.to)).map((e, i) => {
       const from = positions.get(e.from);
       const to = positions.get(e.to);
       const active = selectedId !== null && (real(e.from) === selectedId || real(e.to) === selectedId);
@@ -310,7 +340,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       };
     });
     return { nodes, edges };
-  }, [map, layout, baseNodes, selectedId, originOf, interfaceOf]);
+  }, [map, layout, baseNodes, selectedId, originOf, interfaceOf, chipIds]);
 
   return (
     <AddContext.Provider value={onAddComponent}>
@@ -319,8 +349,8 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodeClick={(_, n) => n.type === 'type' && onSelect(origin(n.id))}
-        onNodeDoubleClick={(_, n) => n.type === 'type' && onOpen(origin(n.id))}
+        onNodeClick={(_, n) => (n.type === 'type' || n.type === 'chip') && onSelect(origin(n.id))}
+        onNodeDoubleClick={(_, n) => (n.type === 'type' || n.type === 'chip') && onOpen(origin(n.id))}
         onPaneClick={() => onSelect(null)}
         onConnect={(c: Connection) => onConnect(origin(c.source), origin(c.target))}
         isValidConnection={(c) => origin(c.source) !== origin(c.target)}
@@ -337,7 +367,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
         <FitOnChange fitKey={fitKey} />
         <Background gap={24} size={1} />
         <Controls showInteractive={false} />
-        <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'type' ? roleVar((n.data as TypeData).role) : 'transparent')} />
+        <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'type' || n.type === 'chip' ? roleVar((n.data as TypeData | ChipData).role) : 'transparent')} />
       </ReactFlow>
     </AddContext.Provider>
   );

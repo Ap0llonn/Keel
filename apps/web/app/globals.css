@@ -91,6 +91,11 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .type-node.interface { border-style: dashed; border-left-style: solid; }
 .react-flow__node.is-selected .type-node { border-color: var(--node-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--node-color) 35%, transparent); }
 .react-flow__node.is-dimmed .type-node { opacity: 0.22; filter: grayscale(0.8); }
+.chip-node { width: 100%; height: 100%; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--node-color); border-radius: 11px; padding: 0 8px; display: flex; align-items: center; gap: 6px; font-size: 11px; white-space: nowrap; overflow: hidden; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s; }
+.chip-node .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.chip-node .kind { color: var(--muted); flex-shrink: 0; }
+.react-flow__node.is-selected .chip-node { border-color: var(--node-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--node-color) 35%, transparent); }
+.react-flow__node.is-dimmed .chip-node { opacity: 0.22; filter: grayscale(0.8); }
 .type-node .name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .type-node .meta { color: var(--muted); font-size: 11px; display: flex; gap: 6px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; min-width: 0; }
 .type-node .meta > * { flex-shrink: 0; }
