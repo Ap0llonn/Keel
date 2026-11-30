@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FactsValidationError, parseFacts } from '../src/index.js';
+import { m } from './fixtures.js';
 import { makeFacts, makeType } from './helpers.js';
 
 describe('parseFacts', () => {
@@ -9,7 +10,7 @@ describe('parseFacts', () => {
   });
 
   it('rejects wrong schemaVersion', () => {
-    const bad = { ...makeFacts({}), schemaVersion: 2 };
+    const bad = { ...makeFacts({}), schemaVersion: 1 };
     try {
       parseFacts(bad);
       expect.fail('should throw');
@@ -57,5 +58,35 @@ describe('parseFacts', () => {
       ],
     });
     expect(parseFacts(doc)).toEqual(doc);
+  });
+
+  describe('flows', () => {
+    const flow = {
+      spans: [{ file: 'A.cs', startLine: 3, endLine: 4, text: 'x();' }],
+      steps: [
+        { kind: 'call', target: { typeId: 'Test.B', signature: 'Go()' }, implementations: [], awaited: true, span: 0, context: [{ kind: 'if', label: 'x > 1' }], notImplemented: false },
+        { kind: 'code', target: null, implementations: [], awaited: false, span: 0, context: [], notImplemented: false },
+      ],
+    };
+    const withFlow = (f: unknown) =>
+      makeFacts({ types: [makeType({ name: 'A', methods: [{ ...m('Run'), flow: f } as never] })] });
+
+    it('parses a schema-2 document with call and code steps', () => {
+      expect(parseFacts(withFlow(flow)).types[0]!.methods[0]!.flow).toEqual(flow);
+    });
+
+    it('rejects an unknown tag kind', () => {
+      const bad = structuredClone(flow);
+      (bad.steps[0]!.context[0] as { kind: string }).kind = 'whatever';
+      expect(() => parseFacts(withFlow(bad))).toThrow(FactsValidationError);
+    });
+
+    it('rejects a negative or fractional span', () => {
+      for (const span of [-1, 0.5]) {
+        const bad = structuredClone(flow);
+        bad.steps[0]!.span = span;
+        expect(() => parseFacts(withFlow(bad))).toThrow(FactsValidationError);
+      }
+    });
   });
 });

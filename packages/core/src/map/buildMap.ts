@@ -10,7 +10,10 @@ import { detectSlices } from '../slices/detectSlices.js';
 export const OTHER_ROW = 'Other';
 
 /** Bump whenever map semantics change, so cached maps from older builds are re-analyzed. */
-export const MAP_SCHEMA_VERSION = 4;
+export const MAP_SCHEMA_VERSION = 5;
+
+/** A method as the map shows it: no flow, only whether one exists (flows come from the facts). */
+export type MapMethod = Omit<MethodFact, 'flow'> & { hasFlow: boolean };
 
 export interface MapNode {
   id: string;
@@ -30,7 +33,9 @@ export interface MapNode {
   columnOverrideKey?: string;
   typeKind: TypeFact['kind'];
   file: string;
-  methods: MethodFact[];
+  methods: MapMethod[];
+  /** True when the constructor does more than assign fields from parameters. */
+  hasConstructorFlow: boolean;
   properties: { name: string; type: string }[];
   dependencies: string[];
 }
@@ -108,7 +113,8 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
       ...(placed.overrideKey !== undefined ? { columnOverrideKey: placed.overrideKey } : {}),
       typeKind: t.kind,
       file: t.file,
-      methods: t.methods,
+      methods: t.methods.map(({ flow, ...rest }) => ({ ...rest, hasFlow: flow !== null })),
+      hasConstructorFlow: t.constructorFlow !== null,
       properties: t.properties,
       dependencies: [...(graph.uses.get(id) ?? [])].filter((d) => included.has(d)).sort(),
     };

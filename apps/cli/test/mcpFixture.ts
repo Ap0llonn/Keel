@@ -9,12 +9,12 @@ import {
 const now = new Date('2026-11-29T12:00:00Z');
 
 const meth = (name: string, returnType: string, params: [string, string][] = []): MethodFact => ({
-  name, returnType, parameters: params.map(([n, type]) => ({ name: n, type })), isAsync: false,
-  accessibility: 'public', attributes: [], bodyKind: 'implemented',
+  name, signature: `${name}(${params.map(([, type]) => type).join(', ')})`, returnType, parameters: params.map(([n, type]) => ({ name: n, type })), isAsync: false,
+  accessibility: 'public', attributes: [], bodyKind: 'implemented', flow: null,
 });
 
 const type = (p: Partial<TypeFact> & { name: string; id: string; namespace: string; project: string; file: string }): TypeFact => ({
-  kind: 'class', baseType: null, interfaces: [], attributes: [], constructorDependencies: [], methods: [],
+  kind: 'class', baseType: null, interfaces: [], attributes: [], constructorDependencies: [], constructorFlow: null, methods: [],
   properties: [], references: [], isAbstract: false, isStatic: false, ...p,
 });
 
@@ -68,7 +68,7 @@ function facts(): FactsDocument {
     service: svc, implementation: impl, lifetime: 'Scoped' as const, file: 'src/CleanApi.Api/Program.cs', line,
   });
   return {
-    schemaVersion: 1, language: 'csharp', solutionPath: 'CleanApi.sln', projects: [], types, diagnostics: [],
+    schemaVersion: 2, language: 'csharp', solutionPath: 'CleanApi.sln', projects: [], types, diagnostics: [],
     registrations: ['User', 'Product'].flatMap((S, i) => [
       reg(`CleanApi.Application.Supervisors.I${S}Supervisor`, `CleanApi.Application.Supervisors.${S}Supervisor`, 10 + i),
       reg(`CleanApi.Application.Abstractions.I${S}Repository`, `CleanApi.Infrastructure.Repositories.${S}Repository`, 20 + i),

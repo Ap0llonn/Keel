@@ -6,8 +6,8 @@ import { chainFacts } from './fixtures.js';
 export const now = new Date('2026-11-29T12:00:00Z');
 
 export const meth = (name: string, returnType: string, params: [string, string][] = []): MethodFact => ({
-  name, returnType, parameters: params.map(([n, type]) => ({ name: n, type })), isAsync: false,
-  accessibility: 'public', attributes: [], bodyKind: 'implemented',
+  name, signature: `${name}(${params.map(([, type]) => type).join(', ')})`, returnType, parameters: params.map(([n, type]) => ({ name: n, type })), isAsync: false,
+  accessibility: 'public', attributes: [], bodyKind: 'implemented', flow: null,
 });
 
 const controllerMethods = (S: string) => [

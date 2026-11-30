@@ -142,7 +142,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
         nodes.set(id, {
           id, name, kind: c.kind, lane: c.kind, row: plan.slice, typeKind: 'class',
           column: plannedColumn(map, c.kind, conventions), columnReason: `Planned ${c.kind}`, columnOverridden: false,
-          file: targets?.file ?? '', methods: [], properties: c.properties, dependencies: [],
+          file: targets?.file ?? '', methods: [], hasConstructorFlow: false, properties: c.properties, dependencies: [],
           planned: { slug, componentId: c.id, interfaceName: targets?.interfaceName ?? null, status: c.status },
           folded: null, plannedMethodCount: c.methods.length, missing: false,
         });
@@ -179,7 +179,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
     } else {
       out.push({
         id, name: lastSegment(id), kind: null, lane: null, row: acc!.row, column: 'logic', columnReason: 'Not in the map', columnOverridden: false,
-        typeKind: 'class', file: '', methods: [],
+        typeKind: 'class', file: '', methods: [], hasConstructorFlow: false,
         properties: [], dependencies: [], planned: null, folded: null,
         plannedMethodCount: pendingCount(acc!.methods, undefined), missing: true,
         ...(acc!.from ? { methodsFrom: acc!.from } : {}),

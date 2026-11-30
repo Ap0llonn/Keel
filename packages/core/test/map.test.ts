@@ -31,6 +31,19 @@ describe('buildArchitectureMap', () => {
     expect(map.generatedAt).toBe(now.toISOString());
   });
 
+  it('methods carry signature and hasFlow, never the flow itself', () => {
+    const flow = { spans: [], steps: [] };
+    const f = facts();
+    const sup = f.types.find((t) => t.id === `${SUP}UserSupervisor`)!;
+    sup.methods = [{ ...m('Ping'), flow }, m('Pong')];
+    sup.constructorFlow = flow;
+    const node = build(f).nodes.find((n) => n.id === sup.id)!;
+    expect(node.methods.map((x) => [x.signature, x.hasFlow])).toEqual([['Ping()', true], ['Pong()', false]]);
+    expect(node.methods.every((x) => !('flow' in x))).toBe(true);
+    expect(node.hasConstructorFlow).toBe(true);
+    expect(build().nodes.find((n) => n.id === sup.id)!.hasConstructorFlow).toBe(false);
+  });
+
   it('places clustered types in their lane and slice', () => {
     const node = build().nodes.find((n) => n.id === `${SUP}UserSupervisor`)!;
     expect(node).toMatchObject({ lane: 'Supervisor', row: 'User', kind: 'Supervisor', typeKind: 'class' });
@@ -75,8 +88,8 @@ describe('map columns', () => {
 
   it('places each node in a column with its reason', () => {
     const map = build();
-    expect(map.schemaVersion).toBe(4);
-    expect(MAP_SCHEMA_VERSION).toBe(4);
+    expect(map.schemaVersion).toBe(5);
+    expect(MAP_SCHEMA_VERSION).toBe(5);
     expect(map.columns).toEqual(['entry', 'logic', 'data']);
     expect(byName(map, 'UsersController')).toMatchObject({ column: 'entry', columnOverridden: false });
     expect(byName(map, 'UserSupervisor').column).toBe('logic');

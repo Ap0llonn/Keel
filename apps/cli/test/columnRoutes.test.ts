@@ -10,21 +10,21 @@ import { createAppServer } from '../src/server/httpServer.js';
 
 const t = (name: string, p: Partial<TypeFact> = {}): TypeFact => ({
   id: `App.${name}`, name, namespace: 'App', project: 'App', file: `${name}.cs`, kind: 'class', baseType: null,
-  interfaces: [], attributes: [], constructorDependencies: [], methods: [], properties: [], references: [],
+  interfaces: [], attributes: [], constructorDependencies: [], constructorFlow: null, methods: [], properties: [], references: [],
   isAbstract: false, isStatic: false, ...p,
 });
 const facts: FactsDocument = {
-  schemaVersion: 1, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
+  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
   types: [
     t('OrdersController', {
       baseType: 'Microsoft.AspNetCore.Mvc.ControllerBase', attributes: ['ApiController', 'Route'],
-      methods: [{ name: 'Get', returnType: 'OrderDto', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented' }],
+      methods: [{ name: 'Get', signature: 'Get()', returnType: 'OrderDto', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented', flow: null }],
       constructorDependencies: ['App.OrderService'],
       references: ['App.OrderDto'],
     }),
-    t('OrderService', { methods: [{ name: 'Run', returnType: 'int', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented' }] }),
-    t('CustomersController', { baseType: 'Microsoft.AspNetCore.Mvc.ControllerBase', attributes: ['ApiController', 'Route'], methods: [{ name: 'Get', returnType: 'OrderDto', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented' }] }),
-    t('CustomerService', { methods: [{ name: 'Get', returnType: 'OrderDto', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented' }] }),
+    t('OrderService', { methods: [{ name: 'Run', signature: 'Run()', returnType: 'int', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented', flow: null }] }),
+    t('CustomersController', { baseType: 'Microsoft.AspNetCore.Mvc.ControllerBase', attributes: ['ApiController', 'Route'], methods: [{ name: 'Get', signature: 'Get()', returnType: 'OrderDto', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented', flow: null }] }),
+    t('CustomerService', { methods: [{ name: 'Get', signature: 'Get()', returnType: 'OrderDto', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented', flow: null }] }),
     t('OrderDto', { kind: 'record', properties: [{ name: 'Id', type: 'int' }] }),
   ],
 };

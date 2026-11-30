@@ -2,8 +2,8 @@ import type { FactsDocument, MethodFact, TypeFact } from '../src/index.js';
 import { makeFacts, makeType } from './helpers.js';
 
 export const m = (name: string, isAsync = false): MethodFact => ({
-  name, returnType: isAsync ? 'Task<int>' : 'int', parameters: [], isAsync,
-  accessibility: 'public', attributes: [], bodyKind: 'implemented',
+  name, signature: `${name}()`, returnType: isAsync ? 'Task<int>' : 'int', parameters: [], isAsync,
+  accessibility: 'public', attributes: [], bodyKind: 'implemented', flow: null,
 });
 
 const prop = [{ name: 'Id', type: 'int' }];

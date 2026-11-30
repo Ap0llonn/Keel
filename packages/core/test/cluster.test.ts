@@ -3,8 +3,8 @@ import { buildTypeGraph, clusterTypes } from '../src/index.js';
 import { makeFacts, makeType } from './helpers.js';
 
 const method = {
-  name: 'Run', returnType: 'void', parameters: [], isAsync: false,
-  accessibility: 'public' as const, attributes: [], bodyKind: 'implemented' as const,
+  name: 'Run', signature: 'Run()', returnType: 'void', parameters: [], isAsync: false,
+  accessibility: 'public' as const, attributes: [], bodyKind: 'implemented' as const, flow: null,
 };
 
 const facts = makeFacts({

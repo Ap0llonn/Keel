@@ -6,7 +6,7 @@ import type { ArchitectureMap, FactsDocument } from '@keel/core';
 import { factsPath, readFacts, writeFacts, writeMap } from '../src/index.js';
 
 const facts: FactsDocument = {
-  schemaVersion: 1, language: 'csharp', solutionPath: 'A.sln',
+  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln',
   projects: [], types: [], registrations: [], endpoints: [], diagnostics: [],
 };
 
@@ -25,6 +25,13 @@ describe('factsStore', () => {
     expect(await readFacts(dir)).toBeNull();
     await mkdir(join(dir, '.keel'));
     await writeFile(factsPath(dir), '{}', 'utf8');
+    expect(await readFacts(dir)).toBeNull();
+  });
+
+  it('reads a schema-1 file as null', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-'));
+    await mkdir(join(dir, '.keel'));
+    await writeFile(factsPath(dir), JSON.stringify({ ...facts, schemaVersion: 1 }), 'utf8');
     expect(await readFacts(dir)).toBeNull();
   });
 
