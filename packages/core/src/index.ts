@@ -28,3 +28,4 @@ export * from './plan/mergeIntoMap.js';
 export * from './profiles/schema.js';
 export * from './profiles/resolve.js';
 export * from './profiles/profileOf.js';
+export * from './styles/schema.js';

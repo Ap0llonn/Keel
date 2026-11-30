@@ -1,0 +1,12 @@
+{
+  "id": "vertical-slices",
+  "displayName": "Vertical slices",
+  "columns": [
+    { "id": "entry", "label": "Entry", "subtitle": null, "role": "entry", "place": [{ "layer": "entry" }], "fallbackFromLayer": null, "planRoles": ["entry"] },
+    { "id": "logic", "label": "Logic", "subtitle": null, "role": "orchestration", "place": [{ "layer": "logic" }], "fallbackFromLayer": null, "planRoles": ["orchestration", "model"] },
+    { "id": "data", "label": "Data", "subtitle": null, "role": "data-access", "place": [{ "layer": "data" }], "fallbackFromLayer": null, "planRoles": ["data-access"] }
+  ],
+  "rows": { "source": "folders", "featureRoots": ["Features", "Modules", "Slices"], "sharedRoots": ["Shared", "Common"] },
+  "rules": { "columns": null, "rowsIndependent": true },
+  "detect": { "folders": ["(^|/)(Features|Slices)/[^/]+/"], "minMatches": 3 }
+}
