@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import {
   planMethodOnExisting, removeComponent, removeMethod, setStatus, sliceSlug, updateMethod,
-  type ArchitectureMap, type Column, type MapState, type Plan, type PlanningMap, type PlanningNode,
+  type ArchitectureMap, type MapState, type Plan, type PlanningMap, type PlanningNode,
 } from '@keel/core';
 import { setColumn } from '../lib/api';
 import { displayName } from '../lib/names';
 import { activityFor, plannedOnExisting } from '../lib/planning';
-import { COLUMN_LABEL, columnOverride, roleVar } from '../lib/roles';
+import { columnOverride, roleVar } from '../lib/roles';
+import { violationsOf } from '../lib/violations';
 import type { PlanOp } from '../lib/usePlanning';
 import { ActivityList, ErrorText, MethodEditor, StatusSelect } from './PlanFields';
 
@@ -41,7 +42,7 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
   const [error, setError] = useState<string | null>(null);
   const [columnError, setColumnError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
-  const move = async (column: Column | null) => {
+  const move = async (column: string | null) => {
     setMoving(true);
     try {
       onMapState(await setColumn(node.id, column));
@@ -80,6 +81,9 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
     );
 
   const override = columnOverride(node);
+  const columnLabel = (id: string) => map.columns.find((c) => c.id === id)?.label ?? id;
+  // A pair card stands for the class and its interface: show the violations of both.
+  const violations = [...new Set([...violationsOf(map, node.id), ...(iface ? violationsOf(map, iface.id) : [])])];
 
   return (
     <aside className="inspector" aria-label="Type details">
@@ -95,15 +99,15 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
         type="button" className="btn small open-flow" disabled={!flow.ok} title={flow.ok ? undefined : flow.reason}
         onClick={() => onOpenFlow()}
       >Open flow</button>
-      <p className="column-line">Column: {COLUMN_LABEL[node.column]} — {node.columnReason}</p>
+      <p className="column-line">Column: {columnLabel(node.column)} — {node.columnReason}</p>
       <div className="column-controls">
         <label>
           Move to{' '}
           <select
             value={node.column} disabled={moving} aria-label="Move to column"
-            onChange={(e) => void move(e.target.value as Column)}
+            onChange={(e) => void move(e.target.value)}
           >
-            {(['entry', 'logic', 'data'] as const).map((c) => <option key={c} value={c}>{COLUMN_LABEL[c]}</option>)}
+            {map.columns.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </label>
         {override.kind === 'id' && (
@@ -118,6 +122,12 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
       <ErrorText message={columnError} />
       {columnError?.includes('Re-analyze once') && (
         <button type="button" className="btn small" onClick={onReanalyze}>Re-analyze</button>
+      )}
+      {violations.length > 0 && (
+        <section aria-label="Violations" className="violations-section">
+          <h4>Violations ({violations.length})</h4>
+          <ul>{violations.map((v, i) => <li key={`${v.from}>${v.to}>${v.edgeKind}>${i}`}>{v.message}</li>)}</ul>
+        </section>
       )}
       {node.missing && (
         <p className="warning-note" role="note">

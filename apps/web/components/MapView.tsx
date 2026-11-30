@@ -11,6 +11,7 @@ import { columnStackIndex, edgeHandles, HEADER_H, LANE_W, layoutMap, NODE_H, NOD
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
+import { violationIndex, violationKey } from '../lib/violations';
 
 /** `iface`: the interface shown on the same card (see lib/pairs). */
 /** `alsoIn`: the other rows a shared type is drawn in (see lib/shared), null when it is drawn once. */
@@ -266,6 +267,15 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       : neighbours.has(n.id) ? n
       : { ...n, className: 'is-dimmed' });
 
+    // Violations are keyed by real ids: a card stands for its real type (copies) and for the interface folded into it.
+    const index = violationIndex(map);
+    const realIds = (id: string) => {
+      const r = real(id);
+      const iface = interfaceOf.get(r);
+      return iface ? [r, iface.id] : [r];
+    };
+    const violationsOfEdge = (e: { from: string; to: string; kind: string }) =>
+      index.size === 0 ? [] : realIds(e.from).flatMap((f) => realIds(e.to).flatMap((t) => index.get(violationKey(f, t, e.kind)) ?? []));
     const positions = new Map(layout.nodes.map((p) => [p.id, p]));
     const stack = columnStackIndex(layout.nodes);
     const edges: Edge[] = map.edges.map((e, i) => {
@@ -273,6 +283,10 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       const to = positions.get(e.to);
       const active = selectedId !== null && (real(e.from) === selectedId || real(e.to) === selectedId);
       const planned = e.kind === 'planned';
+      const broken = violationsOfEdge(e);
+      const violation = broken.length > 0;
+      const text = planned && e.payload ? e.payload : e.kind === 'dispatches' && active ? 'sends' : undefined;
+      const messages = broken.map((v) => v.message).join('\n');
       return {
         id: `${e.from}>${e.to}>${e.kind}>${i}`,
         source: e.from,
@@ -280,18 +294,21 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
         ...(from && to ? edgeHandles(from, to, Math.abs(stack.get(e.from)! - stack.get(e.to)!) === 1) : {}),
         type: 'smoothstep',
         animated: active,
-        label: planned && e.payload ? e.payload : e.kind === 'dispatches' && active ? 'sends' : undefined,
-        className: planned ? 'planned-edge' : undefined,
+        // A broken rule shows a "⚠" label whose tooltip (SVG title) holds the messages.
+        label: violation ? <>{text ?? '⚠'}<title>{messages}</title></> : text,
+        ariaLabel: violation ? messages : undefined,
+        className: violation ? 'violation' : planned ? 'planned-edge' : undefined,
         style: {
-          strokeDasharray: planned ? '6 4' : e.kind === 'implements' ? '5 4' : e.kind === 'inherits' ? '2 3' : e.kind === 'dispatches' ? '1 4' : undefined,
-          stroke: active || planned ? 'var(--accent)' : 'var(--muted)',
-          strokeWidth: active ? 2 : planned ? 1.5 : 1,
-          opacity: selectedId === null ? (planned ? 0.85 : 0.45) : active ? 1 : 0.08,
+          // A violation is solid; its red stroke comes from the .violation class (globals.css).
+          strokeDasharray: violation ? undefined : planned ? '6 4' : e.kind === 'implements' ? '5 4' : e.kind === 'inherits' ? '2 3' : e.kind === 'dispatches' ? '1 4' : undefined,
+          stroke: violation ? undefined : active || planned ? 'var(--accent)' : 'var(--muted)',
+          strokeWidth: active ? 2 : violation ? 1.5 : planned ? 1.5 : 1,
+          opacity: selectedId === null ? (planned || violation ? 0.85 : 0.45) : active ? 1 : 0.08,
         },
       };
     });
     return { nodes, edges };
-  }, [map, layout, baseNodes, selectedId, originOf]);
+  }, [map, layout, baseNodes, selectedId, originOf, interfaceOf]);
 
   return (
     <AddContext.Provider value={onAddComponent}>

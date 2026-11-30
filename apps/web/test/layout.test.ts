@@ -1,18 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import type { ArchitectureMap, MapNode, PlanningMap, PlanningNode } from '@keel/core';
+import type { ArchitectureMap, MapColumn, MapNode, PlanningMap, PlanningNode } from '@keel/core';
 import { columnStackIndex, edgeHandles, GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {
   return {
     name: p.id, kind: p.lane ?? null, lane: null, row: 'User', column: 'logic', columnReason: '', columnOverridden: false, typeKind: 'class', file: `${p.id}.cs`,
-    methods: [], properties: [], dependencies: [], ...p,
+    methods: [], hasConstructorFlow: false, properties: [], dependencies: [], ...p,
   };
 }
 
+const LAYERED_COLUMNS: MapColumn[] = [
+  { id: 'entry', label: 'Entry', subtitle: null, role: 'entry' },
+  { id: 'logic', label: 'Logic', subtitle: null, role: 'orchestration' },
+  { id: 'data', label: 'Data', subtitle: null, role: 'data-access' },
+];
+const CLEAN_COLUMNS: MapColumn[] = [
+  { id: 'presentation', label: 'Presentation', subtitle: 'API', role: 'entry' },
+  { id: 'application', label: 'Application', subtitle: 'use cases', role: 'orchestration' },
+  { id: 'domain', label: 'Domain', subtitle: 'entities', role: 'model' },
+  { id: 'infrastructure', label: 'Infrastructure', subtitle: 'data & services', role: 'data-access' },
+];
+
 function mapOf(nodes: MapNode[], rows = ['Product', 'User', 'Other']): ArchitectureMap {
   return {
-    schemaVersion: 4, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [],
-    columns: ['entry', 'logic', 'data'],
+    schemaVersion: 6, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [], violations: [],
+    style: { id: 'layered', displayName: 'Layered', source: 'detected' },
+    styles: [{ id: 'layered', displayName: 'Layered' }, { id: 'clean', displayName: 'Clean Architecture' }],
+    columns: LAYERED_COLUMNS,
     lanes: [
       { kind: 'Controller', role: 'entry', depth: 0 },
       { kind: 'Service', role: 'orchestration', depth: 1 },
@@ -40,6 +54,28 @@ describe('layoutMap', () => {
     expect(columns.map((c) => c.column)).toEqual(['entry', 'logic', 'data']);
     expect(columns.map((c) => c.role)).toEqual(['entry', 'orchestration', 'data-access']);
     expect(columns.map((c) => c.x)).toEqual([0, LANE_W, 2 * LANE_W]);
+  });
+
+  it('takes its columns from the map, in map order, with the map labels and roles', () => {
+    const clean: ArchitectureMap = {
+      ...mapOf([
+        node({ id: 'OrdersController', lane: 'Controller', row: 'User', column: 'presentation' }),
+        node({ id: 'Order', lane: null, row: 'User', column: 'domain' }),
+        node({ id: 'OrderRepository', lane: 'Repository', row: 'User', column: 'infrastructure' }),
+      ]),
+      style: { id: 'clean', displayName: 'Clean Architecture', source: 'detected' },
+      columns: CLEAN_COLUMNS,
+    };
+    const { columns, nodes } = layoutMap(clean);
+    expect(columns).toEqual([
+      { column: 'presentation', label: 'Presentation', role: 'entry', x: 0 },
+      { column: 'application', label: 'Application', role: 'orchestration', x: LANE_W },
+      { column: 'domain', label: 'Domain', role: 'model', x: 2 * LANE_W },
+      { column: 'infrastructure', label: 'Infrastructure', role: 'data-access', x: 3 * LANE_W },
+    ]);
+    expect(nodes.find((n) => n.id === 'Order')!.columnIndex).toBe(2);
+    expect(nodes.find((n) => n.id === 'OrderRepository')!.x).toBe(3 * LANE_W + (LANE_W - NODE_W) / 2);
+    expect(kindsOfColumn(clean, 'infrastructure')).toContain('Repository');
   });
 
   it('places a node by its column, not its lane', () => {

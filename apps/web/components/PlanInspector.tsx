@@ -4,10 +4,10 @@ import { useState } from 'react';
 import {
   addMethod, connect, deriveTargets, disconnect, plannedNodeId, removeComponent, removeMethod, renameComponent,
   renameSlice, setConnectionPayload, setProperties, setStatus, sliceSlug, updateMethod,
-  type ArchitectureMap, type Column, type Conventions, type Plan, type PlanComponent,
+  type ArchitectureMap, type Conventions, type Plan, type PlanComponent,
 } from '@keel/core';
 import { activityFor, connectOptions, endpointLabel, isModelKind, statusLabel } from '../lib/planning';
-import { COLUMN_LABEL, roleVar } from '../lib/roles';
+import { roleVar } from '../lib/roles';
 import type { PlanOp } from '../lib/usePlanning';
 import { ActivityList, DraftInput, ErrorText, MethodEditor, NamedTypeList, StatusSelect } from './PlanFields';
 
@@ -17,7 +17,7 @@ interface Props {
   /** The selected planned component; null shows only the plan section. */
   component: PlanComponent | null;
   /** Where the selected planned component sits on the map (read-only). */
-  column?: { column: Column; reason: string } | null;
+  column?: { column: string; reason: string } | null;
   map: ArchitectureMap;
   conventions: Conventions | null;
   run: (slug: string, op: PlanOp, opts?: { immediate?: boolean }) => string | null;
@@ -60,7 +60,7 @@ export function PlanInspector({ plan, slug, component, column, map, conventions,
           : <span className="tag planned">planned</span>}
         <span>· {plan.slice}</span>
       </div>
-      {component && column && <p className="column-line">Column: {COLUMN_LABEL[column.column]} — {column.reason}</p>}
+      {component && column && <p className="column-line">Column: {map.columns.find((c) => c.id === column.column)?.label ?? column.column} — {column.reason}</p>}
       {component && flow && (
         <button
           type="button" className="btn small open-flow" disabled={!flow.check.ok} title={flow.check.ok ? undefined : flow.check.reason}

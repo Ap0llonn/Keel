@@ -1,4 +1,4 @@
-import type { Column, MapNode, Span, Step, TypeFlows } from '@keel/core';
+import type { MapNode, Span, Step, TypeFlows } from '@keel/core';
 import { GAP, LANE_W, NODE_H } from './layout';
 import { displayName } from './names';
 
@@ -84,7 +84,7 @@ export function callView(
   resolution: CallResolution,
   map: { nodes: MapNode[] },
   classOf: Map<string, string>,
-): { label: string; via: string | null; implementations: number; column: Column | null } {
+): { label: string; via: string | null; implementations: number; column: string | null } {
   const target = step.target!;
   const opened = resolution.kind === 'open' ? resolution.frame : null;
   const typeId = opened?.typeId ?? target.typeId;

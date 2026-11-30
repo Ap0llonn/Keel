@@ -13,7 +13,8 @@ import { MapView } from '../components/MapView';
 import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { StepInspector } from '../components/StepInspector';
-import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
+import { ViolationsPanel } from '../components/ViolationsPanel';
+import { fetchFlow, fetchMap, requestAnalyze, setStyle } from '../lib/api';
 import { modalOpen } from '../lib/dialog';
 import { canOpenFlow, drillReducer, needsFetch, storeFlow, trailLabel, type DrillFrame, type FlowCache } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
@@ -32,6 +33,8 @@ export default function Page() {
   const [connError, setConnError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [warningsOpen, setWarningsOpen] = useState(false);
+  const [violationsOpen, setViolationsOpen] = useState(false);
+  const closeViolations = useCallback(() => setViolationsOpen(false), []);
   const [newSliceOpen, setNewSliceOpen] = useState(false);
   /** Shows the plan section alone (plan picked in the header, or an empty plan). */
   const [planPanel, setPlanPanel] = useState(false);
@@ -58,6 +61,15 @@ export default function Page() {
       setState(await requestAnalyze());
     } catch (e) {
       setConnError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  const changeStyle = useCallback(async (style: string) => {
+    try {
+      setState(await setStyle(style));
+      setMapError(null);
+    } catch (e) {
+      setMapError(`Style: ${e instanceof Error ? e.message : String(e)}`);
     }
   }, []);
 
@@ -197,6 +209,9 @@ export default function Page() {
         warningCount={warnings.length}
         warningsOpen={warningsOpen}
         onToggleWarnings={() => setWarningsOpen((o) => !o)}
+        onSetStyle={(style) => void changeStyle(style)}
+        violationsOpen={violationsOpen && (map?.violations.length ?? 0) > 0}
+        onToggleViolations={() => setViolationsOpen((o) => !o)}
         planning={{
           plans: planning.plans,
           planSlug,
@@ -291,6 +306,9 @@ export default function Page() {
                 <div className="warnings" role="dialog" aria-label="Warnings">
                   <ul>{warnings.map((d, i) => <li key={i}>{d}</li>)}</ul>
                 </div>
+              )}
+              {!frame && violationsOpen && map.violations.length > 0 && (
+                <ViolationsPanel violations={map.violations} onSelect={select} onClose={closeViolations} />
               )}
             </>
           )}

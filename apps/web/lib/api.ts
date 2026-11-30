@@ -25,11 +25,25 @@ export async function fetchConventions(): Promise<Conventions | null> {
 }
 
 /** Moves a type to another column (null resets it to the computed one); returns the refreshed map. */
-export async function setColumn(typeId: string, column: 'entry' | 'logic' | 'data' | null): Promise<MapState> {
+export async function setColumn(typeId: string, column: string | null): Promise<MapState> {
   const res = await fetch('/api/columns', {
     method: 'PUT',
     headers: { 'x-keel': '1', 'content-type': 'application/json' },
     body: JSON.stringify({ typeId, column }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Server answered ${res.status}`);
+  }
+  return (await res.json()) as MapState;
+}
+
+/** Rebuilds the map in another architecture style (saved in conventions.json); returns the refreshed map. */
+export async function setStyle(style: string): Promise<MapState> {
+  const res = await fetch('/api/style', {
+    method: 'PUT',
+    headers: { 'x-keel': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ style }),
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };

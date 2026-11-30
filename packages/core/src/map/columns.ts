@@ -7,10 +7,6 @@ import { DEFAULT_DATA_ACCESS, type Profile } from '../profiles/schema.js';
 
 export type LayerColumn = 'entry' | 'logic' | 'data';
 export const LAYER_COLUMNS: readonly LayerColumn[] = ['entry', 'logic', 'data'];
-/** @deprecated Use LayerColumn. */
-export type Column = LayerColumn;
-/** @deprecated Use LAYER_COLUMNS. */
-export const COLUMNS = LAYER_COLUMNS;
 
 export interface ColumnPlacement {
   column: LayerColumn;
@@ -23,8 +19,6 @@ export interface ColumnPlacement {
 export function isLayerColumn(v: unknown): v is LayerColumn {
   return typeof v === 'string' && (LAYER_COLUMNS as readonly string[]).includes(v);
 }
-/** @deprecated Use isLayerColumn. */
-export const isColumn = isLayerColumn;
 
 const LABEL: Record<LayerColumn, string> = { entry: 'Entry', logic: 'Logic', data: 'Data' };
 const ROLE_COLUMN: Partial<Record<Role, LayerColumn>> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };

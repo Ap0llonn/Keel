@@ -12,6 +12,10 @@ interface Props {
   warningCount: number;
   warningsOpen: boolean;
   onToggleWarnings: () => void;
+  /** Rebuilds the map in another architecture style. */
+  onSetStyle: (style: string) => void;
+  violationsOpen: boolean;
+  onToggleViolations: () => void;
   planning: {
     plans: Plan[];
     planSlug: string | null;
@@ -28,13 +32,29 @@ interface Props {
 
 const SAVE_CLASS: Record<string, string> = { 'Saving…': 'saving', Saved: 'saved', 'Save failed': 'failed', Conflict: 'failed' };
 
-export function Header({ map, analyzing, onAnalyze, warningCount, warningsOpen, onToggleWarnings, planning }: Props) {
+export function Header({
+  map, analyzing, onAnalyze, warningCount, warningsOpen, onToggleWarnings, onSetStyle, violationsOpen, onToggleViolations, planning,
+}: Props) {
   const generated = map?.generatedAt ? new Date(map.generatedAt).toLocaleString() : null;
   const plans = [...planning.plans].sort((a, b) => a.slice.localeCompare(b.slice));
   return (
     <header className="header">
       <span className="brand">Keel</span>
       {map && <span className="solution">{map.solutionPath}</span>}
+      {map && (
+        <select
+          className="field style-select" value={map.style.id} disabled={analyzing} aria-label="Architecture style"
+          title={map.style.source === 'detected' ? 'Architecture style (detected)' : 'Architecture style (chosen)'}
+          onChange={(e) => onSetStyle(e.target.value)}
+        >
+          {map.styles.map((s) => <option key={s.id} value={s.id}>{s.displayName}</option>)}
+        </select>
+      )}
+      {map && map.violations.length > 0 && (
+        <button className="violations-toggle" onClick={onToggleViolations} aria-expanded={violationsOpen}>
+          {map.violations.length} violation{map.violations.length > 1 ? 's' : ''}
+        </button>
+      )}
       {generated && <span className="solution">analyzed {generated}</span>}
       <span className="spacer" />
       {map && (
