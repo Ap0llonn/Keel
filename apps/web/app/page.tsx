@@ -17,6 +17,7 @@ import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
 import { modalOpen } from '../lib/dialog';
 import { canOpenFlow, drillReducer, needsFetch, storeFlow, trailLabel, type DrillFrame, type FlowCache } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
+import { replicateShared } from '../lib/shared';
 import { connectTarget, inspectedPlanComponent, saveIndicator } from '../lib/planning';
 import { planningBlockedReason } from '../lib/profile';
 import { usePlanning } from '../lib/usePlanning';
@@ -74,6 +75,8 @@ export default function Page() {
   const { shownMap, planSlug } = planning;
   // An interface with a single implementation shares its class's card; selecting it inspects the class.
   const paired = useMemo(() => (shownMap ? pairInterfaces(shownMap) : null), [shownMap]);
+  // Types no slice owns are drawn inside every slice that calls them, so links stay in their row.
+  const shared = useMemo(() => (paired ? replicateShared(paired.map) : null), [paired]);
   const selected = shownMap && selectedId ? shownMap.nodes.find((n) => n.id === selectedId) ?? null : null;
 
   // A re-analysis, a removed component or focus mode can hide the selected node; drop the stale
@@ -265,7 +268,8 @@ export default function Page() {
             <>
               {!frame && (
                 <MapView
-                  map={paired!.map} interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
+                  map={shared!.map} originOf={shared!.originOf} rowsOf={shared!.rowsOf}
+                  interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
                   onAddComponent={addToRow} onConnect={connectNodes} onOpen={(id) => openType(id)}
                   fitKey={planning.focused ? `focus:${planSlug}` : 'all'}
                 />

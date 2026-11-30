@@ -133,6 +133,7 @@ textarea.field { resize: vertical; }
 .icon-btn { border: none; background: none; color: var(--muted); font-size: 16px; line-height: 1; padding: 2px 4px; }
 .icon-btn:hover { color: var(--danger); }
 .tag.planned { color: var(--accent); border-color: var(--accent); border-style: dashed; margin-left: 0; }
+.tag.shared { color: var(--muted); border-style: dotted; }
 .tag.missing { color: var(--warn); border-color: var(--warn); }
 .muted { color: var(--muted); }
 

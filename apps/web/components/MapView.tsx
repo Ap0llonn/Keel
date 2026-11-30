@@ -13,7 +13,8 @@ import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
 
 /** `iface`: the interface shown on the same card (see lib/pairs). */
-type TypeData = { node: PlanningNode; role: string; slice: string | null; iface: PlanningNode | null };
+/** `alsoIn`: the other rows a shared type is drawn in (see lib/shared), null when it is drawn once. */
+type TypeData = { node: PlanningNode; role: string; slice: string | null; iface: PlanningNode | null; alsoIn: string[] | null };
 type BandData = { name: string; width: number; height: number; alt: boolean; planned: boolean };
 type ColumnData = { name: string; role: string };
 type SlotData = { slug: string; row: string; kinds: string[]; role: string };
@@ -26,10 +27,12 @@ const AddContext = createContext<(slug: string, kind: string) => void>(() => {})
  * untouched nodes, so their memoized TypeNode does not re-render.
  */
 const typeDataCache = new WeakMap<TypeData['node'], TypeData>();
-function typeDataOf(node: TypeData['node'], role: string, slice: string | null, iface: PlanningNode | null): TypeData {
+function typeDataOf(
+  node: TypeData['node'], role: string, slice: string | null, iface: PlanningNode | null, alsoIn: string[] | null,
+): TypeData {
   const hit = typeDataCache.get(node);
-  if (hit && hit.role === role && hit.slice === slice && hit.iface === iface) return hit;
-  const data: TypeData = { node, role, slice, iface };
+  if (hit && hit.role === role && hit.slice === slice && hit.iface === iface && hit.alsoIn?.join() === alsoIn?.join()) return hit;
+  const data: TypeData = { node, role, slice, iface, alsoIn };
   typeDataCache.set(node, data);
   return data;
 }
@@ -39,7 +42,7 @@ function StatusChip({ status }: { status: PlanStatus }) {
 }
 
 const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
-  const { node, role, slice, iface } = data;
+  const { node, role, slice, iface, alsoIn } = data;
   const stubs = node.methods.filter((m) => m.bodyKind === 'notImplemented').length;
   // Selection/dimming come from the wrapper's className so this stays memoized on clicks.
   const cls = ['type-node', node.typeKind === 'interface' && 'interface', node.planned && 'planned', node.missing && 'missing']
@@ -61,6 +64,9 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
       <div className="name">{name}</div>
       <div className="meta">
         <span className="tag kind">{node.kind ?? 'Unassigned'}</span>
+        {alsoIn && alsoIn.length > 0 && (
+          <span className="tag shared" title={`Shared: also drawn in ${alsoIn.join(', ')}`}>shared ×{alsoIn.length + 1}</span>
+        )}
         {node.planned ? (
           <>
             <StatusChip status={node.planned.status} />
@@ -183,6 +189,10 @@ function FitOnChange({ fitKey }: { fitKey: string }) {
 interface Props {
   /** The map as drawn, interfaces already paired (lib/pairs). */
   map: PlanningMap;
+  /** Card id → real type id, for the copies of shared types (lib/shared). */
+  originOf: Map<string, string>;
+  /** Real type id → the rows a shared type is drawn in. */
+  rowsOf: Map<string, string[]>;
   /** Class id → the interface shown on its card. */
   interfaceOf: Map<string, PlanningNode>;
   selectedId: string | null;
@@ -195,8 +205,10 @@ interface Props {
   fitKey: string;
 }
 
-export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
+export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
   const layout = useMemo(() => layoutMap(map), [map]);
+  // Copies of a shared type are the same type: every callback and highlight works on the real id.
+  const origin = (id: string) => originOf.get(id) ?? id;
 
   // Built once per map; selection only swaps classNames below, so node data stays referentially stable.
   const baseNodes = useMemo(() => {
@@ -219,11 +231,14 @@ export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent
     ];
     const typeNodes: Node[] = layout.nodes.map((p) => {
       const node = byId.get(p.id)!;
+      const real = originOf.get(p.id) ?? p.id;
+      const rows = rowsOf.get(real);
       return {
         id: p.id, type: 'type', position: { x: p.x, y: p.y },
         data: typeDataOf(
           node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other',
-          node.folded ? (sliceNames.get(node.folded.slug) ?? node.folded.slug) : null, interfaceOf.get(p.id) ?? null,
+          node.folded ? (sliceNames.get(node.folded.slug) ?? node.folded.slug) : null, interfaceOf.get(real) ?? null,
+          rows ? rows.filter((r) => r !== node.row) : null,
         ),
         width: NODE_W, height: NODE_H, draggable: false,
       };
@@ -234,20 +249,20 @@ export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent
       width: NODE_W, height: NODE_H, selectable: false, draggable: false, focusable: false, connectable: false,
     }));
     return [...background, ...typeNodes, ...slots];
-  }, [map, layout, interfaceOf]);
+  }, [map, layout, interfaceOf, originOf, rowsOf]);
 
   const { nodes, edges } = useMemo(() => {
+    const real = (id: string) => originOf.get(id) ?? id;
     const neighbours = new Set<string>();
     if (selectedId) {
-      neighbours.add(selectedId);
       for (const e of map.edges) {
-        if (e.from === selectedId) neighbours.add(e.to);
-        if (e.to === selectedId) neighbours.add(e.from);
+        if (real(e.from) === selectedId) neighbours.add(e.to);
+        if (real(e.to) === selectedId) neighbours.add(e.from);
       }
     }
     const nodes = selectedId === null ? baseNodes : baseNodes.map((n) =>
       n.type !== 'type' ? n
-      : n.id === selectedId ? { ...n, className: 'is-selected' }
+      : real(n.id) === selectedId ? { ...n, className: 'is-selected' }
       : neighbours.has(n.id) ? n
       : { ...n, className: 'is-dimmed' });
 
@@ -256,7 +271,7 @@ export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent
     const edges: Edge[] = map.edges.map((e, i) => {
       const from = positions.get(e.from);
       const to = positions.get(e.to);
-      const active = selectedId !== null && (e.from === selectedId || e.to === selectedId);
+      const active = selectedId !== null && (real(e.from) === selectedId || real(e.to) === selectedId);
       const planned = e.kind === 'planned';
       return {
         id: `${e.from}>${e.to}>${e.kind}>${i}`,
@@ -276,7 +291,7 @@ export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent
       };
     });
     return { nodes, edges };
-  }, [map, layout, baseNodes, selectedId]);
+  }, [map, layout, baseNodes, selectedId, originOf]);
 
   return (
     <AddContext.Provider value={onAddComponent}>
@@ -284,11 +299,11 @@ export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        onNodeClick={(_, n) => n.type === 'type' && onSelect(n.id)}
-        onNodeDoubleClick={(_, n) => n.type === 'type' && onOpen(n.id)}
+        onNodeClick={(_, n) => n.type === 'type' && onSelect(origin(n.id))}
+        onNodeDoubleClick={(_, n) => n.type === 'type' && onOpen(origin(n.id))}
         onPaneClick={() => onSelect(null)}
-        onConnect={(c: Connection) => onConnect(c.source, c.target)}
-        isValidConnection={(c) => c.source !== c.target}
+        onConnect={(c: Connection) => onConnect(origin(c.source), origin(c.target))}
+        isValidConnection={(c) => origin(c.source) !== origin(c.target)}
         nodesDraggable={false}
         nodesConnectable
         // d3-zoom's dblclick handler stops propagation at the pane, so React's onNodeDoubleClick never fired.
