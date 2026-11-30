@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parsePlan, serializePlan } from '@slice-planner/core';
-import { createMcpServer, runMcp } from '../src/mcp/server.js';
+import { createMcpServer, findPlannerRoot, runMcp } from '../src/mcp/server.js';
 import { makeRepo } from './mcpFixture.js';
 
 const cli = new URL('../dist/index.js', import.meta.url).pathname;
@@ -200,6 +200,17 @@ describe('slice-planner MCP server', () => {
     await rm(dir, { recursive: true });
   });
 
+  it('finds .planner/ in the folder itself or the nearest parent (e.g. a worktree inside the repo)', async () => {
+    const { root } = await makeRepo();
+    const nested = join(root, '.claude', 'worktrees', 'wt');
+    await mkdir(nested, { recursive: true });
+    expect(await findPlannerRoot(root)).toBe(root);
+    expect(await findPlannerRoot(nested)).toBe(root);
+    const empty = await mkdtemp(join(tmpdir(), 'sp-empty-'));
+    expect(await findPlannerRoot(empty)).toBeNull();
+    await rm(empty, { recursive: true });
+  });
+
   async function runCli(root: string, lines: object[]) {
     const child = spawn(process.execPath, [cli, 'mcp', root], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
@@ -226,6 +237,21 @@ describe('slice-planner MCP server', () => {
     expect(err).toBe('');
     expect(replies.map((r) => r.id)).toEqual([1, 2, 3]);
     expect(replies[2].result.content[0].text).toContain('## Goal');
+  });
+
+  it.skipIf(!existsSync(cli))('serves the parent repo when started in a subfolder without .planner/ (built CLI)', async () => {
+    const { root } = await makeRepo();
+    const nested = join(root, '.claude', 'worktrees', 'wt');
+    await mkdir(nested, { recursive: true });
+    const { code, err, replies } = await runCli(nested, [
+      ...handshake,
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_plans', arguments: {} } },
+    ]);
+    expect(code).toBe(0);
+    expect(err).toBe('');
+    expect(replies.map((r) => r.id)).toEqual([1, 2]);
+    expect(replies[1].result.isError).toBeUndefined();
+    expect(replies[1].result.content[0].text).toContain('order');
   });
 
   it.skipIf(!existsSync(cli))('exits cleanly when a request is cancelled before stdin ends (built CLI)', async () => {

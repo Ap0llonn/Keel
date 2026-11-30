@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
@@ -56,11 +56,22 @@ export function createMcpServer(repoRoot: string): McpServer {
   return server;
 }
 
-/** Serves `repoRoot` over stdio; resolves when stdin ends or the transport closes. */
-export async function runMcp(repoRoot: string): Promise<void> {
-  const planner = join(repoRoot, '.planner');
-  if (!(await stat(planner).catch(() => null))?.isDirectory()) {
-    throw new Error(`No .planner/ folder in ${repoRoot}. Run \`slice-planner analyze\` there first.`);
+/**
+ * The nearest folder, `start` itself or a parent, that holds a `.planner/` folder, or null.
+ * `.planner/` is gitignored, so a git worktree nested in the repo has none of its own.
+ */
+export async function findPlannerRoot(start: string): Promise<string | null> {
+  for (let dir = resolve(start); ; dir = dirname(dir)) {
+    if ((await stat(join(dir, '.planner')).catch(() => null))?.isDirectory()) return dir;
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+/** Serves the repo at or above `start` over stdio; resolves when stdin ends or the transport closes. */
+export async function runMcp(start: string): Promise<void> {
+  const repoRoot = await findPlannerRoot(start);
+  if (repoRoot === null) {
+    throw new Error(`No .planner/ folder in ${start} or any parent folder. Run \`slice-planner analyze\` there first.`);
   }
   const server = createMcpServer(repoRoot);
   const transport = new StdioServerTransport();
