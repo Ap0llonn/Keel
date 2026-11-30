@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildArchitectureMap, buildTypeGraph, clusterTypes, deriveSliceTemplate, detectSlices, inferConventions,
-  orderLayers,
+  orderLayers, type Conventions,
 } from '../src/index.js';
 import { folderAppFacts } from './folderAppFixture.js';
+import { m } from './fixtures.js';
+import { makeType } from './helpers.js';
 
 const NOW = new Date('2026-11-29T00:00:00Z');
+const layered = (c: Conventions): Conventions => ({ ...c, architecture: { style: 'layered', source: 'user-edited' } });
 
 describe('a single-project app with MediatR handlers', () => {
   it('links a type that creates a command to the command handler', () => {
@@ -30,11 +33,28 @@ describe('a single-project app with MediatR handlers', () => {
 
   it('puts action-named handlers and commands in their entity row', () => {
     const facts = folderAppFacts();
-    const rowOf = Object.fromEntries(buildArchitectureMap(facts, inferConventions(facts, NOW)).nodes.map((n) => [n.name, n.row]));
+    const rowOf = Object.fromEntries(buildArchitectureMap(facts, layered(inferConventions(facts, NOW))).nodes.map((n) => [n.name, n.row]));
     expect(rowOf['CancelOrderHandler']).toBe('Order');
     expect(rowOf['CancelOrderCommand']).toBe('Order');
     expect(rowOf['DeactivateCustomerHandler']).toBe('Customer');
     expect(rowOf['AppDb']).toBe('Other');
+  });
+
+  it('takes rows from feature folders in the vertical-slices style', () => {
+    const facts = folderAppFacts();
+    facts.types.push(makeType({
+      name: 'Clock', id: 'App.Clock', namespace: 'App.Shared', project: 'App', file: 'Shared/Clock.cs',
+      methods: [m('Now')], constructorDependencies: ['App.IOrderService'],
+    }));
+    const conv = inferConventions(facts, NOW);
+    expect(conv.architecture).toEqual({ style: 'vertical-slices', source: 'detected' });
+    const map = buildArchitectureMap(facts, conv);
+    expect(map.style.id).toBe('vertical-slices');
+    const rowOf = Object.fromEntries(map.nodes.map((n) => [n.name, n.row]));
+    expect(rowOf['Clock']).toBe('Shared');
+    expect(rowOf['CancelOrderHandler']).toBe('Orders');
+    expect(rowOf['AppDb']).toBe('Other');
+    expect(map.rows.map((r) => r.name)).toEqual(['Customers', 'Orders', 'Shared', 'Other']);
   });
 
   it('keeps action-named kinds out of the new-slice template', () => {

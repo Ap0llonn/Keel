@@ -39,8 +39,8 @@ const ROLE_COLUMN: Record<string, LayerColumn> = { entry: 'entry', orchestration
  * The column a planned node of `kind` takes: the one most existing nodes of that kind sit in (ties go to
  * logic), else the kind's role (entry, orchestration, data-access), else logic.
  */
-export function plannedColumn(map: ArchitectureMap, kind: string, conventions: Conventions): LayerColumn {
-  const counts = new Map<LayerColumn, number>();
+export function plannedColumn(map: ArchitectureMap, kind: string, conventions: Conventions): string {
+  const counts = new Map<string, number>();
   for (const n of map.nodes) if (n.kind === kind) counts.set(n.column, (counts.get(n.column) ?? 0) + 1);
   if (counts.size > 0) {
     const top = Math.max(...counts.values());

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildArchitectureMap, inferConventions, MAP_SCHEMA_VERSION, OTHER_ROW, parseArchitectureMap } from '../src/index.js';
+import {
+  buildArchitectureMap, inferConventions, MAP_SCHEMA_VERSION, OTHER_ROW, parseArchitectureMap, resolveStyle, STYLES,
+  type Conventions,
+} from '../src/index.js';
 import { chainFacts, m } from './fixtures.js';
 import { makeType } from './helpers.js';
 
@@ -16,8 +19,13 @@ function facts(extra = [] as ReturnType<typeof makeType>[]) {
   return f;
 }
 
+const inStyle = (c: Conventions, style: string, source: 'detected' | 'user-edited' = 'user-edited'): Conventions => ({
+  ...c, architecture: { style, source },
+});
+
+/** The map in the Layered style: entry / logic / data columns. */
 function build(f = facts()) {
-  return buildArchitectureMap(f, inferConventions(f, now));
+  return buildArchitectureMap(f, inStyle(inferConventions(f, now), 'layered'));
 }
 
 describe('buildArchitectureMap', () => {
@@ -88,9 +96,9 @@ describe('map columns', () => {
 
   it('places each node in a column with its reason', () => {
     const map = build();
-    expect(map.schemaVersion).toBe(5);
-    expect(MAP_SCHEMA_VERSION).toBe(5);
-    expect(map.columns).toEqual(['entry', 'logic', 'data']);
+    expect(map.schemaVersion).toBe(6);
+    expect(MAP_SCHEMA_VERSION).toBe(6);
+    expect(map.columns.map((c) => c.id)).toEqual(['entry', 'logic', 'data']);
     expect(byName(map, 'UsersController')).toMatchObject({ column: 'entry', columnOverridden: false });
     expect(byName(map, 'UserSupervisor').column).toBe('logic');
     expect(byName(map, 'UserRepository').column).toBe('data');
@@ -98,21 +106,109 @@ describe('map columns', () => {
     expect(byName(map, 'UserSupervisor').columnReason).toMatch(/^Logic: /);
   });
 
-  it('round-trips through parseArchitectureMap and rejects an unknown column', () => {
-    const map = build();
-    expect(parseArchitectureMap(JSON.parse(JSON.stringify(map)))).toEqual(map);
-    const bad = JSON.parse(JSON.stringify(map));
-    bad.nodes[0].column = 'domain';
-    expect(parseArchitectureMap(bad)).toBeNull();
+  it('round-trips through parseArchitectureMap and rejects a schema-5 map', () => {
+    for (const style of ['layered', 'clean', 'vertical-slices']) {
+      const f = facts();
+      const map = buildArchitectureMap(f, inStyle(inferConventions(f, now), style));
+      expect(parseArchitectureMap(JSON.parse(JSON.stringify(map)))).toEqual(map);
+    }
+    const old = { ...JSON.parse(JSON.stringify(build())), schemaVersion: 5 };
+    expect(parseArchitectureMap(old)).toBeNull();
   });
 
   it('applies conventions overrides and reports unknown ones', () => {
     const f = facts();
-    const c = inferConventions(f, now);
+    const c = inStyle(inferConventions(f, now), 'layered');
     const over = buildArchitectureMap(f, { ...c, columns: { UserDto: 'data' } });
     expect(byName(over, 'UserDto')).toMatchObject({ column: 'data', columnOverridden: true, columnOverrideKey: 'UserDto' });
     expect(parseArchitectureMap(JSON.parse(JSON.stringify(over)))).toEqual(over);
     const nope = buildArchitectureMap(f, { ...c, columns: { Nope: 'data' } });
     expect(nope.diagnostics).toContain('conventions.json: columns.Nope: no such type');
+  });
+});
+
+describe('map in an architecture style', () => {
+  const columnOf = (map: ReturnType<typeof build>) => Object.fromEntries(map.nodes.map((n) => [n.id, n.column]));
+  const APP = 'CleanApi.Application.Abstractions.';
+
+  it('builds the Clean Architecture columns from the conventions style', () => {
+    const f = chainFacts();
+    const map = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean', 'detected'));
+    expect(map.style).toEqual({ id: 'clean', displayName: 'Clean Architecture', source: 'detected' });
+    expect(map.styles).toEqual(STYLES.map((s) => ({ id: s.id, displayName: s.displayName })));
+    expect(map.columns.map((c) => c.id)).toEqual(['presentation', 'application', 'domain', 'infrastructure']);
+    expect(map.columns[0]).toEqual({ id: 'presentation', label: 'Presentation', subtitle: 'API', role: 'entry' });
+    expect(map.violations).toEqual([]);
+    expect(columnOf(map)[`${APP}IUserRepository`]).toBe('application');
+    expect(columnOf(map)['CleanApi.Infrastructure.Repositories.UserRepository']).toBe('infrastructure');
+  });
+
+  it('keeps the layer columns in the Layered style', () => {
+    const f = chainFacts();
+    const map = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'layered'));
+    expect(map.style).toEqual({ id: 'layered', displayName: 'Layered', source: 'user-edited' });
+    expect(map.columns.map((c) => c.id)).toEqual(['entry', 'logic', 'data']);
+    expect(map.violations).toEqual([]);
+    // Captured from the schema-5 build before styles existed.
+    expect(map.nodes.map((n) => ({ id: n.id, column: n.column }))).toEqual([
+      { id: 'CleanApi.Api.Controllers.ProductsController', column: 'entry' },
+      { id: 'CleanApi.Api.Controllers.UsersController', column: 'entry' },
+      { id: 'CleanApi.Application.Abstractions.IProductRepository', column: 'data' },
+      { id: 'CleanApi.Application.Abstractions.IUserRepository', column: 'data' },
+      { id: 'CleanApi.Application.Dtos.ProductDto', column: 'logic' },
+      { id: 'CleanApi.Application.Dtos.UserDto', column: 'logic' },
+      { id: 'CleanApi.Application.Supervisors.IProductSupervisor', column: 'logic' },
+      { id: 'CleanApi.Application.Supervisors.IUserSupervisor', column: 'logic' },
+      { id: 'CleanApi.Application.Supervisors.ProductSupervisor', column: 'logic' },
+      { id: 'CleanApi.Application.Supervisors.UserSupervisor', column: 'logic' },
+      { id: 'CleanApi.Domain.Entities.Product', column: 'data' },
+      { id: 'CleanApi.Domain.Entities.User', column: 'data' },
+      { id: 'CleanApi.Infrastructure.Repositories.ProductRepository', column: 'data' },
+      { id: 'CleanApi.Infrastructure.Repositories.UserRepository', column: 'data' },
+    ]);
+  });
+
+  it('falls back to Layered for an unknown style and says so', () => {
+    const f = chainFacts();
+    const c = inStyle(inferConventions(f, now), 'hexagonal');
+    expect(resolveStyle(c).style.id).toBe('layered');
+    expect(resolveStyle(c).warning).toBe('conventions.json: architecture.style: no style "hexagonal"; showing Layered');
+    const map = buildArchitectureMap(f, c);
+    expect(map.style.id).toBe('layered');
+    expect(map.diagnostics).toContain('conventions.json: architecture.style: no style "hexagonal"; showing Layered');
+  });
+
+  it('uses Layered, detected, when the conventions name no style', () => {
+    const f = chainFacts();
+    const { architecture: _drop, ...c } = inferConventions(f, now);
+    expect(resolveStyle(c)).toEqual({ style: STYLES.find((s) => s.id === 'layered'), warning: null });
+    expect(buildArchitectureMap(f, c).style).toEqual({ id: 'layered', displayName: 'Layered', source: 'detected' });
+  });
+
+  it('says when the saved overrides belong to another style', () => {
+    const f = chainFacts();
+    const c = { ...inStyle(inferConventions(f, now), 'clean'), columns: { UserDto: 'data' } };
+    const map = buildArchitectureMap(f, c);
+    expect(map.diagnostics).toContain('Column overrides saved for Layered do not apply to Clean Architecture');
+    expect(map.nodes.every((n) => !n.columnOverridden)).toBe(true);
+  });
+
+  it('applies the style\'s own overrides, without warning about types left off the map', () => {
+    const f = chainFacts([makeType({ name: 'HealthCheck', methods: [m('Ping')] })]);
+    const c = { ...inStyle(inferConventions(f, now), 'clean'), columns: { clean: { UserDto: 'domain', HealthCheck: 'domain' } } };
+    const map = buildArchitectureMap(f, c);
+    expect(map.nodes.find((n) => n.name === 'UserDto')).toMatchObject({ column: 'domain', columnOverridden: true, columnOverrideKey: 'UserDto' });
+    expect(map.diagnostics.filter((d) => d.includes('no such type'))).toEqual([]);
+  });
+
+  it('reports rule violations on the final edges', () => {
+    const f = chainFacts();
+    const c = { ...inStyle(inferConventions(f, now), 'clean'), columns: { clean: { IUserRepository: 'infrastructure' } } };
+    const map = buildArchitectureMap(f, c);
+    expect(map.violations).toContainEqual({
+      from: 'CleanApi.Application.Supervisors.UserSupervisor', to: `${APP}IUserRepository`, edgeKind: 'uses', rule: 'column',
+      message: 'Application must not depend on Infrastructure: UserSupervisor uses IUserRepository',
+    });
+    expect(map.violations.every((v) => map.edges.some((e) => e.from === v.from && e.to === v.to && e.kind === v.edgeKind))).toBe(true);
   });
 });
