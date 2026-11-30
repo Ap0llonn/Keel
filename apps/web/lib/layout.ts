@@ -107,14 +107,16 @@ export function layoutMap(
 }
 
 /**
- * Which sides a link uses. Cards in different columns join side to side. In one column, cards directly above
+ * Which sides a link uses. Cards in different columns join side to side, facing each other. In one column, cards directly above
  * or below each other (`adjacent`) join vertically; with cards between them the link brackets the column on its
  * right edge instead of running through those cards.
  */
 export function edgeHandles(
   source: Pick<PositionedNode, 'columnIndex' | 'y'>, target: Pick<PositionedNode, 'columnIndex' | 'y'>, adjacent: boolean,
 ): { sourceHandle: string; targetHandle: string } {
-  if (source.columnIndex !== target.columnIndex) return { sourceHandle: 's-right', targetHandle: 't-left' };
+  if (source.columnIndex < target.columnIndex) return { sourceHandle: 's-right', targetHandle: 't-left' };
+  // A link back to an earlier column leaves from the left, so it does not loop around the cards in between.
+  if (source.columnIndex > target.columnIndex) return { sourceHandle: 's-left', targetHandle: 't-right' };
   if (!adjacent) return { sourceHandle: 's-right', targetHandle: 't-right' };
   return source.y <= target.y
     ? { sourceHandle: 's-bottom', targetHandle: 't-top' }

@@ -57,6 +57,7 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
       <Handle id="t-right" type="target" position={Position.Right} isConnectable={false} />
       <Handle id="s-top" type="source" position={Position.Top} isConnectable={false} />
       <Handle id="s-bottom" type="source" position={Position.Bottom} isConnectable={false} />
+      <Handle id="s-left" type="source" position={Position.Left} isConnectable={false} />
       <div className="name">{name}</div>
       <div className="meta">
         <span className="tag kind">{node.kind ?? 'Unassigned'}</span>

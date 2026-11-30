@@ -167,7 +167,9 @@ describe('edgeHandles', () => {
   });
   it('keeps links across columns side to side', () => {
     expect(edgeHandles(at(0, 100), at(1, 100), false)).toEqual({ sourceHandle: 's-right', targetHandle: 't-left' });
-    expect(edgeHandles(at(2, 100), at(1, 300), false)).toEqual({ sourceHandle: 's-right', targetHandle: 't-left' });
+  });
+  it('joins a link back to an earlier column from the left side to the right side', () => {
+    expect(edgeHandles(at(2, 100), at(1, 300), false)).toEqual({ sourceHandle: 's-left', targetHandle: 't-right' });
   });
 });
 
