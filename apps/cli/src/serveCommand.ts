@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMap } from '@slice-planner/adapters';
 import { openBrowser } from './openBrowser.js';
-import { runAnalysis } from './runAnalysis.js';
+import { rebuildMap, runAnalysis } from './runAnalysis.js';
 import { AnalysisController } from './server/analysisController.js';
 import { createAppServer } from './server/httpServer.js';
 
@@ -24,7 +24,11 @@ export async function serve(o: ServeOptions): Promise<{ url: string; close(): Pr
   if (!existsSync(join(staticDir, 'index.html'))) throw new Error('UI not built. Run npm run build.');
 
   const repoRoot = resolve(o.repoRoot);
-  const cached = await readMap(repoRoot);
+  // Rebuild from cached facts so hand edits to conventions apply; fall back to the cached map.
+  const cached = await rebuildMap(repoRoot).catch((e: unknown) => {
+    process.stderr.write(`Could not rebuild the map: ${e instanceof Error ? e.message : String(e)}\n`);
+    return null;
+  }) ?? (await readMap(repoRoot));
   const controller = new AnalysisController(() => runAnalysis(repoRoot, { solution: o.solution }), cached);
   const server = createAppServer({ controller, staticDir, repoRoot });
 

@@ -1,0 +1,80 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { ConventionsFileError, readConventions, readFacts, writeConventions, writeMap } from '@slice-planner/adapters';
+import { buildArchitectureMap, isColumn, type Column } from '@slice-planner/core';
+import type { AnalysisController } from './analysisController.js';
+
+const MAX_BODY = 64 * 1024;
+const BAD_BODY = 'Body must be { typeId, column }';
+
+/** One write at a time, so concurrent moves cannot lose each other's conventions edit. */
+let chain: Promise<unknown> = Promise.resolve();
+const serialized = <T>(fn: () => Promise<T>): Promise<T> => {
+  const next = chain.then(fn, fn);
+  chain = next.catch(() => {});
+  return next;
+};
+
+async function readBody(req: IncomingMessage): Promise<string | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_BODY) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Handles `PUT /api/columns` `{ typeId, column | null }`. */
+export async function handleColumnRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  o: {
+    repoRoot: string;
+    controller: AnalysisController;
+    json: (res: ServerResponse, status: number, body: unknown) => void;
+    appHeaderOk: boolean;
+  },
+): Promise<void> {
+  const { json, repoRoot, controller } = o;
+  if (req.method !== 'PUT') return json(res, 404, { error: 'Not found' });
+  if (!o.appHeaderOk) return json(res, 403, { error: 'Forbidden' });
+
+  let typeId: string;
+  let column: unknown;
+  try {
+    const raw = await readBody(req);
+    const body = raw === null ? null : (JSON.parse(raw) as { typeId?: unknown; column?: unknown } | null);
+    if (!body || typeof body !== 'object' || typeof body.typeId !== 'string') throw new Error('bad body');
+    typeId = body.typeId;
+    column = body.column;
+  } catch {
+    return json(res, 400, { error: BAD_BODY });
+  }
+  if (column !== null && !isColumn(column)) return json(res, 400, { error: 'column must be entry, logic, data or null' });
+
+  await serialized(async () => {
+    if (controller.isRunning()) return json(res, 409, { error: 'Analysis in progress; try again when it finishes' });
+    const facts = await readFacts(repoRoot);
+    let conventions;
+    try {
+      conventions = await readConventions(repoRoot);
+    } catch (e) {
+      return json(res, 500, { error: e instanceof ConventionsFileError ? e.message : 'Could not read the conventions' });
+    }
+    if (!facts || !conventions) return json(res, 409, { error: 'Re-analyze once to enable moving types' });
+    if (!facts.types.some((t) => t.id === typeId)) return json(res, 404, { error: `No type ${typeId} in the last analysis` });
+
+    const { columns: previous, ...rest } = conventions;
+    const columns: Record<string, Column> = { ...previous };
+    if (column === null) delete columns[typeId];
+    else columns[typeId] = column as Column;
+    const next = Object.keys(columns).length > 0 ? { ...rest, columns } : rest;
+
+    await writeConventions(repoRoot, next);
+    const map = buildArchitectureMap(facts, next);
+    await writeMap(repoRoot, map);
+    controller.replace(map);
+    json(res, 200, controller.state());
+  });
+}

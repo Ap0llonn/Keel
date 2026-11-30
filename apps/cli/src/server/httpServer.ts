@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
 import { ConventionsFileError, readConventions } from '@slice-planner/adapters';
+import { handleColumnRoute } from './columnRoutes.js';
 import { handlePlanRoute } from './planRoutes.js';
 
 /** The UI sends this header on state-changing calls. */
@@ -89,6 +90,13 @@ export function createAppServer(o: { controller: AnalysisController; staticDir: 
       if (req.headers[APP_HEADER] !== '1') return json(res, 403, { error: 'Forbidden' });
       void o.controller.start();
       return json(res, 202, o.controller.state());
+    }
+    if (url === '/api/columns') {
+      handleColumnRoute(req, res, { repoRoot: o.repoRoot, controller: o.controller, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
+        if (!res.headersSent) json(res, 500, { error: 'Internal error' });
+        else res.destroy();
+      });
+      return;
     }
     if (url === '/api/conventions' && req.method === 'GET') {
       readConventions(o.repoRoot).then(

@@ -19,6 +19,16 @@ export class AnalysisController {
     return this.map ? { status: 'ready', map: this.map } : { status: 'empty' };
   }
 
+  isRunning(): boolean {
+    return this.running !== null;
+  }
+
+  /** Swaps in a map built outside an analysis (e.g. after a column move); clears a previous error. */
+  replace(map: ArchitectureMap): void {
+    this.map = map;
+    this.error = null;
+  }
+
   start(): Promise<void> {
     if (this.running) return this.running;
     this.error = null;

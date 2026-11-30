@@ -38,3 +38,14 @@ describe('AnalysisController', () => {
     expect(c.state()).toEqual({ status: 'error', message: 'boom', map: map('old') });
   });
 });
+
+describe('AnalysisController.replace', () => {
+  it('sets the map and clears a previous error', async () => {
+    const c = new AnalysisController(async () => { throw new Error('boom'); }, map('old'));
+    await c.start();
+    expect(c.state().status).toBe('error');
+    expect(c.isRunning()).toBe(false);
+    c.replace(map('new'));
+    expect(c.state()).toEqual({ status: 'ready', map: map('new') });
+  });
+});
