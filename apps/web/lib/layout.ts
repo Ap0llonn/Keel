@@ -1,4 +1,5 @@
-import type { ArchitectureMap, Column, MapNode, PlanningNode } from '@slice-planner/core';
+import { plannedColumn } from '@slice-planner/core';
+import type { ArchitectureMap, Column, Conventions, MapNode, PlanningNode } from '@slice-planner/core';
 import { COLUMN_LABEL } from './roles';
 
 export const NODE_W = 220;
@@ -9,7 +10,6 @@ export const ROW_PAD = 28;
 export const HEADER_H = 40;
 const COLUMNS: Column[] = ['entry', 'logic', 'data'];
 const COLUMN_ROLE: Record<Column, string> = { entry: 'entry', logic: 'orchestration', data: 'data-access' };
-const ROLE_COLUMN: Record<string, Column> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
 
 export interface PositionedNode { id: string; x: number; y: number; columnIndex: number; rowIndex: number }
 export interface Band { name: string; y: number; height: number }
@@ -17,23 +17,14 @@ export interface LayoutColumn { column: Column; label: string; role: string; x: 
 /** Room for the "+" button in one column cell of a planned row. */
 export interface Slot { slug: string; row: string; column: Column; kinds: string[]; x: number; y: number }
 
-type Laned = Pick<ArchitectureMap, 'lanes'> & { nodes: Pick<MapNode, 'lane' | 'column'>[] };
-
 /**
- * Kinds (in lane order) whose nodes mostly sit in `column`; ties go to logic.
- * A kind with no nodes goes by its role (unknown roles to logic).
+ * Kinds (in lane order) a planned node would land in `column`: core's `plannedColumn`, so the "+" offering a kind
+ * and the node it creates always agree (ties go to logic; empty kinds by role).
  */
-export function kindsOfColumn(map: Laned, column: Column): string[] {
-  return map.lanes
-    .filter((lane) => {
-      const counts: Record<Column, number> = { entry: 0, logic: 0, data: 0 };
-      for (const n of map.nodes) if (n.lane === lane.kind) counts[n.column]++;
-      const top = Math.max(...COLUMNS.map((c) => counts[c]));
-      if (top === 0) return (ROLE_COLUMN[lane.role] ?? 'logic') === column;
-      const winners = COLUMNS.filter((c) => counts[c] === top);
-      return (winners.includes('logic') ? 'logic' : winners[0]) === column;
-    })
-    .map((l) => l.kind);
+export function kindsOfColumn(map: Pick<ArchitectureMap, 'lanes' | 'nodes'>, column: Column): string[] {
+  const full = map as ArchitectureMap;
+  const conventions = { layers: [] } as unknown as Conventions;
+  return map.lanes.filter((l) => plannedColumn(full, l.kind, conventions) === column).map((l) => l.kind);
 }
 
 /**

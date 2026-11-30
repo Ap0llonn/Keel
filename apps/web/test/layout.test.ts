@@ -70,6 +70,11 @@ describe('layoutMap', () => {
     expect(kindsOfColumn(m, 'logic')).toEqual(['Service', 'Handler', 'Policy']);
     expect(kindsOfColumn(m, 'entry')).toEqual(['Controller']);
     expect(kindsOfColumn(m, 'data')).toEqual(['Repository']);
+    // an entry-vs-data tie goes to Logic only, as core's plannedColumn does
+    const tie = mapOf([node({ id: 'P1', lane: 'Policy', column: 'entry' }), node({ id: 'P2', lane: 'Policy', column: 'data' })]);
+    expect(kindsOfColumn(tie, 'logic')).toContain('Policy');
+    expect(kindsOfColumn(tie, 'entry')).not.toContain('Policy');
+    expect(kindsOfColumn(tie, 'data')).not.toContain('Policy');
     expect(kindsOfColumn(mapOf([]), 'logic')).toEqual(['Service', 'Handler', 'Policy']);
     expect(kindsOfColumn(mapOf([]), 'data')).toEqual(['Repository']);
   });
