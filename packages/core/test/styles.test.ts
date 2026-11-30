@@ -6,6 +6,7 @@ import { makeType } from './helpers.js';
 import { folderAppFacts } from './folderAppFixture.js';
 import { detectSlices, orderLayers } from '../src/index.js';
 import { rowsInStyle } from '../src/styles/rows.js';
+import { checkRules } from '../src/styles/rules.js';
 import { STYLES, DEFAULT_STYLE_ID, styleById, parseStyle } from '../src/styles/schema.js';
 
 describe('styles', () => {
@@ -167,5 +168,49 @@ describe('rowsInStyle', () => {
     const r = rowsInStyle(styleById('layered')!, facts.types, slices);
     expect(r.rows).toEqual(slices.map((s) => s.name));
     expect(r.rowOf.get('App.CancelOrderHandler')).toBe('Order');
+  });
+});
+
+describe('checkRules', () => {
+  const n = (name: string, column: string, row = 'Other') => ({ id: name, name, row, column });
+  const clean = styleById('clean')!;
+
+  it('flags a column depending on one it must not', () => {
+    const v = checkRules(clean, [n('Order', 'domain'), n('OrderRepository', 'infrastructure')], [{ from: 'Order', to: 'OrderRepository', kind: 'uses' }]);
+    expect(v).toEqual([{ from: 'Order', to: 'OrderRepository', edgeKind: 'uses', rule: 'column', message: 'Domain must not depend on Infrastructure: Order uses OrderRepository' }]);
+  });
+
+  it('allows permitted and same-column edges', () => {
+    const nodes = [n('OrderRepository', 'infrastructure'), n('IOrderRepository', 'application'), n('A', 'domain'), n('B', 'domain')];
+    expect(checkRules(clean, nodes, [
+      { from: 'OrderRepository', to: 'IOrderRepository', kind: 'implements' },
+      { from: 'A', to: 'B', kind: 'uses' },
+    ])).toEqual([]);
+  });
+
+  it('words an inherits edge', () => {
+    const v = checkRules(clean, [n('Controller', 'presentation'), n('Base', 'infrastructure')], [{ from: 'Controller', to: 'Base', kind: 'inherits' }]);
+    expect(v[0]!.message).toBe('Presentation must not depend on Infrastructure: Controller inherits from Base');
+  });
+
+  it('flags slices depending on each other, not on Shared', () => {
+    const vs = styleById('vertical-slices')!;
+    const nodes = [n('CancelOrderHandler', 'logic', 'Orders'), n('CustomerRepository', 'data', 'Customers'), n('PricingService', 'logic', 'Shared')];
+    const v = checkRules(vs, nodes, [
+      { from: 'CancelOrderHandler', to: 'CustomerRepository', kind: 'uses' },
+      { from: 'CancelOrderHandler', to: 'PricingService', kind: 'uses' },
+    ]);
+    expect(v).toEqual([{ from: 'CancelOrderHandler', to: 'CustomerRepository', edgeKind: 'uses', rule: 'rows', message: 'Slices must not depend on each other: CancelOrderHandler uses CustomerRepository (Customers)' }]);
+  });
+
+  it('never flags layered, and skips unknown ids', () => {
+    const nodes = [n('A', 'x', 'R1'), n('B', 'y', 'R2')];
+    expect(checkRules(styleById('layered')!, nodes, [{ from: 'A', to: 'B', kind: 'uses' }])).toEqual([]);
+    expect(checkRules(clean, [n('Order', 'domain')], [{ from: 'Order', to: 'Ghost', kind: 'uses' }])).toEqual([]);
+  });
+
+  it('displays generic names with arity as <T>', () => {
+    const v = checkRules(clean, [n('Order', 'domain'), n('Repository`1', 'infrastructure')], [{ from: 'Order', to: 'Repository`1', kind: 'uses' }]);
+    expect(v[0]!.message).toBe('Domain must not depend on Infrastructure: Order uses Repository<T>');
   });
 });

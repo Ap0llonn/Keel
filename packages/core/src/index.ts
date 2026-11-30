@@ -33,3 +33,4 @@ export * from './styles/detect.js';
 export * from './styles/overrides.js';
 export * from './styles/place.js';
 export * from './styles/rows.js';
+export * from './styles/rules.js';
