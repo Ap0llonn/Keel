@@ -1,8 +1,10 @@
 'use client';
 
+import { useCallback, useState } from 'react';
 import type { ArchitectureMap, Plan } from '@keel/core';
 import { sliceSlug } from '@keel/core';
 import type { SaveIndicator } from '../lib/planning';
+import { EndpointList } from './EndpointList';
 
 interface Props {
   map: ArchitectureMap | null;
@@ -14,6 +16,8 @@ interface Props {
   onToggleWarnings: () => void;
   violationsOpen: boolean;
   onToggleViolations: () => void;
+  /** Opens the endpoint view for an endpoint id. */
+  onOpenEndpoint: (id: string) => void;
   planning: {
     plans: Plan[];
     planSlug: string | null;
@@ -31,8 +35,11 @@ interface Props {
 const SAVE_CLASS: Record<string, string> = { 'Saving…': 'saving', Saved: 'saved', 'Save failed': 'failed', Conflict: 'failed' };
 
 export function Header({
-  map, analyzing, onAnalyze, warningCount, warningsOpen, onToggleWarnings, violationsOpen, onToggleViolations, planning,
+  map, analyzing, onAnalyze, warningCount, warningsOpen, onToggleWarnings, violationsOpen, onToggleViolations, onOpenEndpoint, planning,
 }: Props) {
+  const [endpointsOpen, setEndpointsOpen] = useState(false);
+  const closeEndpoints = useCallback(() => setEndpointsOpen(false), []);
+  const endpoints = map?.endpoints ?? [];
   const generated = map?.generatedAt ? new Date(map.generatedAt).toLocaleString() : null;
   const plans = [...planning.plans].sort((a, b) => a.slice.localeCompare(b.slice));
   return (
@@ -52,6 +59,20 @@ export function Header({
       )}
       {generated && <span className="solution">analyzed {generated}</span>}
       <span className="spacer" />
+      {endpoints.length > 0 && (
+        <div className="endpoints-menu">
+          <button
+            type="button" className={`btn endpoints-toggle${endpointsOpen ? ' active' : ''}`}
+            aria-expanded={endpointsOpen} aria-haspopup="dialog" onClick={() => setEndpointsOpen((o) => !o)}
+          >Endpoints</button>
+          {endpointsOpen && (
+            <EndpointList
+              endpoints={endpoints} onClose={closeEndpoints}
+              onOpen={(id) => { setEndpointsOpen(false); onOpenEndpoint(id); }}
+            />
+          )}
+        </div>
+      )}
       {map && (
         <div className="plan-tools" role="group" aria-label="Planning">
           <button

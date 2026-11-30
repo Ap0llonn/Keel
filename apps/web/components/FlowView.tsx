@@ -29,7 +29,7 @@ const Hidden = () => (
 
 const tagsTitle = (context: Tag[]) => context.map((t) => t.label).join(' › ');
 
-function ContextTags({ context }: { context: Tag[] }) {
+export function ContextTags({ context }: { context: Tag[] }) {
   // The innermost tag names the branch the step sits in; outer ones show as indentation (full list in the title).
   const inner = context[context.length - 1];
   return inner ? <span className="tag ctx" title={tagsTitle(context)}>{inner.label}</span> : null;

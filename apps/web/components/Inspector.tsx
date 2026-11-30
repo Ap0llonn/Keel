@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import {
   planMethodOnExisting, removeComponent, removeMethod, setStatus, sliceSlug, updateMethod,
-  type ArchitectureMap, type MapState, type Plan, type PlanningMap, type PlanningNode,
+  type ArchitectureMap, type MapEndpoint, type MapState, type Plan, type PlanningMap, type PlanningNode,
 } from '@keel/core';
 import { setColumn } from '../lib/api';
 import { displayName } from '../lib/names';
@@ -28,6 +28,9 @@ interface Props {
   flow: { ok: true } | { ok: false; reason: string };
   /** Opens the method flows, focused on `signature` when given. */
   onOpenFlow: (signature?: string) => void;
+  /** The HTTP endpoints this type serves (a controller); empty otherwise. */
+  routes: MapEndpoint[];
+  onOpenEndpoint: (id: string) => void;
   planning: {
     /** The analyzed map, which edit ops resolve types against. */
     map: ArchitectureMap;
@@ -38,7 +41,7 @@ interface Props {
   };
 }
 
-export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onReanalyze, flow, onOpenFlow, planning }: Props) {
+export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onReanalyze, flow, onOpenFlow, routes, onOpenEndpoint, planning }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [columnError, setColumnError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -133,6 +136,21 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
         <p className="warning-note" role="note">
           ⚠ Missing: this type is no longer in the analyzed code. The plan keeps the reference until you remove it.
         </p>
+      )}
+
+      {routes.length > 0 && (
+        <section aria-label="Routes">
+          <h4>Routes</h4>
+          <ul>
+            {routes.map((r) => (
+              <li key={r.id}>
+                <button type="button" className="link" title="Open this endpoint’s flow" onClick={() => onOpenEndpoint(r.id)}>
+                  {r.httpMethod} {r.route}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section aria-label="Planned methods">
