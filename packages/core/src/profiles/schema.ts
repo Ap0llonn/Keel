@@ -17,6 +17,10 @@ const AsyncShape = z.strictObject({ wrapper: z.string(), voidWrapper: z.string()
 const Property = z.strictObject({ name: z.string(), type: z.string() });
 const IdParam = z.strictObject({ name: z.string(), type: z.string() });
 const Registration = z.strictObject({ withInterface: z.string(), classOnly: z.string() });
+/** Interface ids as the analyzer reports them (generic arity included, e.g. `MediatR.IRequestHandler`2`). */
+const Dispatch = z.strictObject({ handlerInterfaces: z.array(z.string()), messageInterfaces: z.array(z.string()) });
+/** A kind is data-access when its types (or what they use) derive from one of `baseTypes`, else when its name is in `kindNames`. */
+const DataAccess = z.strictObject({ baseTypes: z.array(z.string()), kindNames: z.array(z.string()) });
 
 export const ProfileSchema = z.strictObject({
   language: z.string().min(1),
@@ -43,6 +47,10 @@ export const ProfileSchema = z.strictObject({
   detection: z.strictObject({
     entryAttributes: z.array(z.string()),
     classEndpointKinds: z.array(z.string()),
+    /** Optional; message-bus handlers (e.g. MediatR) reached through a message type, not a direct reference. */
+    dispatch: Dispatch.optional(),
+    /** Optional; `{ baseTypes: ['DbContext'], kindNames: [] }` when absent. */
+    dataAccess: DataAccess.optional(),
   }),
 });
 export type Profile = z.infer<typeof ProfileSchema>;
@@ -76,6 +84,8 @@ export const ProfileOverrideSchema = z.strictObject({
     .strictObject({
       entryAttributes: z.array(z.string()).optional(),
       classEndpointKinds: z.array(z.string()).optional(),
+      dispatch: Dispatch.partial().optional(),
+      dataAccess: DataAccess.partial().optional(),
     })
     .optional(),
 });
@@ -84,6 +94,8 @@ export type ProfileOverride = z.infer<typeof ProfileOverrideSchema>;
 export const CSHARP_PROFILE: Profile = ProfileSchema.parse(data);
 
 const BUILTIN: Record<string, Profile> = { csharp: CSHARP_PROFILE };
+
+export const DEFAULT_DATA_ACCESS = { baseTypes: ['DbContext'], kindNames: [] as string[] };
 
 export function builtinProfile(language: string): Profile | null {
   return Object.hasOwn(BUILTIN, language) ? BUILTIN[language]! : null;

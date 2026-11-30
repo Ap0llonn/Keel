@@ -11,6 +11,12 @@ function stripInterfaceAffixes(name: string, template: string | null): string {
   return out;
 }
 
+/** The words of a name, by the profile's word style. */
+export function splitWords(name: string, profile: Profile = CSHARP_PROFILE): string[] {
+  if (profile.naming.wordStyle === 'snake') return name.split('_').filter(Boolean);
+  return name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+/g) ?? [];
+}
+
 /** Split a type name into stem + last-word suffix, by the profile's word style. */
 export function splitSuffix(
   typeName: string,
@@ -25,7 +31,7 @@ export function splitSuffix(
     const suffix = words[words.length - 1]!;
     return { stem: words.slice(0, -1).join('_'), suffix };
   }
-  const words = name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+/g) ?? [];
+  const words = splitWords(name, profile);
   if (words.length < 2) return null;
   const suffix = words[words.length - 1]!;
   return { stem: name.slice(0, name.length - suffix.length), suffix };

@@ -1,7 +1,7 @@
 import type { FactsDocument } from '../facts/schema.js';
 import type { Cluster } from '../clustering/cluster.js';
 import { MODEL_KIND } from '../clustering/cluster.js';
-import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
+import { CSHARP_PROFILE, DEFAULT_DATA_ACCESS, type Profile } from '../profiles/schema.js';
 import type { TypeGraph } from '../graph/buildGraph.js';
 
 export type Role = 'entry' | 'orchestration' | 'data-access' | 'model' | 'other';
@@ -30,7 +30,7 @@ export function orderLayers(
   const edges = new Map<string, Set<string>>(active.map((c) => [c.kind, new Set<string>()]));
   for (const c of active) {
     for (const id of c.memberIds) {
-      for (const dep of graph.uses.get(id) ?? []) {
+      for (const dep of [...(graph.uses.get(id) ?? []), ...(graph.dispatches.get(id) ?? [])]) {
         const k = kindOf.get(dep);
         if (k && k !== c.kind && !modelKinds.has(k)) edges.get(c.kind)!.add(k);
       }
@@ -80,15 +80,18 @@ export function orderLayers(
   }
   for (const e of entries) depth.set(e, 0);
 
-  // data-access: kinds touching a DbContext, else the deepest reachable kinds.
-  const usesDbContext = (c: Cluster) =>
-    c.memberIds.some((id) => {
-      const t = graph.types.get(id);
-      if (t?.baseType?.includes('DbContext')) return true;
-      return [...(graph.uses.get(id) ?? [])].some((d) => graph.types.get(d)?.baseType?.includes('DbContext'));
-    });
+  // data-access: kinds touching a data-access base type (DbContext), else kinds with a
+  // data-access name (Repository…), else the deepest reachable kinds.
+  const { baseTypes, kindNames } = profile.detection.dataAccess ?? DEFAULT_DATA_ACCESS;
+  const isDataBase = (id: string) => {
+    const base = graph.types.get(id)?.baseType;
+    return !!base && baseTypes.some((b) => base.includes(b));
+  };
+  const usesDataBase = (c: Cluster) =>
+    c.memberIds.some((id) => isDataBase(id) || [...(graph.uses.get(id) ?? [])].some(isDataBase));
   const reachable = active.filter((c) => depth.has(c.kind) && depth.get(c.kind)! > 0);
-  let dataAccess = new Set(reachable.filter(usesDbContext).map((c) => c.kind));
+  let dataAccess = new Set(reachable.filter(usesDataBase).map((c) => c.kind));
+  if (dataAccess.size === 0) dataAccess = new Set(reachable.filter((c) => kindNames.includes(c.kind)).map((c) => c.kind));
   if (dataAccess.size === 0 && reachable.length > 0) {
     const max = Math.max(...reachable.map((c) => depth.get(c.kind)!));
     dataAccess = new Set(reachable.filter((c) => depth.get(c.kind) === max).map((c) => c.kind));

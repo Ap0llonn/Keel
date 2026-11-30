@@ -25,7 +25,7 @@ const ArchitectureMapSchema = z.object({
     properties: z.array(z.object({ name: z.string(), type: z.string() })),
     dependencies: z.array(z.string()),
   })),
-  edges: z.array(z.object({ from: z.string(), to: z.string(), kind: z.enum(['uses', 'implements', 'inherits']) })),
+  edges: z.array(z.object({ from: z.string(), to: z.string(), kind: z.enum(['uses', 'implements', 'inherits', 'dispatches']) })),
 });
 
 /** A cached map, or null when it is malformed or from another format version. */

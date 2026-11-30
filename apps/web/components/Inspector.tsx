@@ -38,6 +38,8 @@ export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
   const implementedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'implements').map((e) => e.from);
   const inheritsFrom = map.edges.filter((e) => e.from === node.id && e.kind === 'inherits').map((e) => e.to);
   const inheritedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'inherits').map((e) => e.from);
+  const sendsTo = map.edges.filter((e) => e.from === node.id && e.kind === 'dispatches').map((e) => e.to);
+  const sentFrom = map.edges.filter((e) => e.to === node.id && e.kind === 'dispatches').map((e) => e.from);
   const known = new Set(map.nodes.map((n) => n.id));
 
   const links = (ids: string[]) =>
@@ -138,6 +140,8 @@ export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
       {implementedBy.length > 0 && <section><h4>Implemented by</h4>{links(implementedBy)}</section>}
       <section><h4>Uses</h4>{links(node.dependencies)}</section>
       <section><h4>Used by</h4>{links(usedBy)}</section>
+      {sendsTo.length > 0 && <section><h4>Sends to handlers</h4>{links(sendsTo)}</section>}
+      {sentFrom.length > 0 && <section><h4>Handles messages from</h4>{links(sentFrom)}</section>}
     </aside>
   );
 }

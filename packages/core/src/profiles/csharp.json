@@ -18,6 +18,19 @@
   },
   "detection": {
     "entryAttributes": ["ApiController"],
-    "classEndpointKinds": ["controller"]
+    "classEndpointKinds": ["controller"],
+    "dispatch": {
+      "handlerInterfaces": [
+        "MediatR.IRequestHandler`1", "MediatR.IRequestHandler`2",
+        "MediatR.INotificationHandler`1", "MediatR.IStreamRequestHandler`2"
+      ],
+      "messageInterfaces": [
+        "MediatR.IRequest", "MediatR.IRequest`1", "MediatR.INotification", "MediatR.IStreamRequest`1"
+      ]
+    },
+    "dataAccess": {
+      "baseTypes": ["DbContext"],
+      "kindNames": ["Repository", "Store", "Dao", "Gateway"]
+    }
   }
 }

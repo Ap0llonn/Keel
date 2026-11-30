@@ -9,7 +9,7 @@ import { detectSlices } from '../slices/detectSlices.js';
 export const OTHER_ROW = 'Other';
 
 /** Bump whenever map semantics change, so cached maps from older builds are re-analyzed. */
-export const MAP_SCHEMA_VERSION = 2;
+export const MAP_SCHEMA_VERSION = 3;
 
 export interface MapNode {
   id: string;
@@ -29,7 +29,8 @@ export interface MapNode {
 export interface MapEdge {
   from: string;
   to: string;
-  kind: 'uses' | 'implements' | 'inherits';
+  /** `dispatches`: the source sends a message (e.g. a MediatR command) that the target handles. */
+  kind: 'uses' | 'implements' | 'inherits' | 'dispatches';
 }
 
 export interface ArchitectureMap {
@@ -44,8 +45,8 @@ export interface ArchitectureMap {
 }
 
 export function buildArchitectureMap(facts: FactsDocument, conventions: Conventions): ArchitectureMap {
-  const graph = buildTypeGraph(facts);
   const profile = profileOf(conventions);
+  const graph = buildTypeGraph(facts, profile);
   const clusters = clusterTypes(facts, profile);
   const slices = detectSlices(facts, clusters, conventions.layers, profile);
 
@@ -57,6 +58,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
   // Every relation, type level.
   const relations: MapEdge[] = [];
   for (const [from, deps] of graph.uses) for (const to of deps) relations.push({ from, to, kind: 'uses' });
+  for (const [from, handlers] of graph.dispatches) for (const to of handlers) relations.push({ from, to, kind: 'dispatches' });
   for (const [iface, impls] of graph.implementations) {
     for (const impl of impls) relations.push({ from: impl, to: iface, kind: 'implements' });
   }

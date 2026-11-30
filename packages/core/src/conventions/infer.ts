@@ -40,8 +40,11 @@ function dirname(file: string): string {
   return i < 0 ? '' : file.slice(0, i);
 }
 
-function placementOf(members: TypeFact[], kind: string, profile: Profile): Placement {
-  const stems = members.map((t) => stemOf(t.name, t.kind === 'interface', kind, profile));
+/** typeId → the slice (entity) it belongs to; templating folders on it handles action-named types. */
+type EntityOf = Map<string, string>;
+
+function placementOf(members: TypeFact[], kind: string, profile: Profile, entityOf: EntityOf): Placement {
+  const stems = members.map((t) => entityOf.get(t.id) ?? stemOf(t.name, t.kind === 'interface', kind, profile));
   return {
     project: mode(members.map((t) => t.project)) ?? '',
     folderPattern: mode(members.map((t, i) => templatize(dirname(t.file).split('/'), stems[i]!).join('/'))) ?? '',
@@ -55,6 +58,7 @@ function conventionFor(
   types: Map<string, TypeFact>,
   facts: FactsDocument,
   profile: Profile,
+  entityOf: EntityOf,
 ): ComponentConvention {
   const ids = cluster.implementationIds.length > 0 ? cluster.implementationIds : cluster.interfaceIds;
   const members = ids.map((id) => types.get(id)!).filter(Boolean);
@@ -70,7 +74,7 @@ function conventionFor(
       : null;
 
   const interfaces = cluster.interfaceIds.map((id) => types.get(id)!).filter(Boolean);
-  const placement = placementOf(members, cluster.kind, profile);
+  const placement = placementOf(members, cluster.kind, profile, entityOf);
 
   const baseType = mode(members.map((t) => t.baseType), (v) => v ?? '') ?? null;
   const attributes = members.length
@@ -82,8 +86,10 @@ function conventionFor(
   const publicMethods = members.flatMap((t) => t.methods.filter((mm) => mm.accessibility === 'public'));
 
   const regFile = mode(regs.map((r) => r.file));
+  // Most members registered: one registered type (a DbContext among the models) is not a convention.
+  const registered = majority(members.map((t) => regs.some((r) => r.implementation === t.id)));
   const registration =
-    regFile && lifetime
+    regFile && lifetime && registered
       ? {
           file: regFile,
           callPattern: interfacePattern
@@ -102,7 +108,7 @@ function conventionFor(
     source: 'detected',
     naming: { classPattern, interfacePattern, filePattern: fill(profile.templates.file, { Name: classPattern }) },
     placement,
-    interfacePlacement: interfaces.length > 0 && cluster.implementationIds.length > 0 ? placementOf(interfaces, cluster.kind, profile) : null,
+    interfacePlacement: interfaces.length > 0 && cluster.implementationIds.length > 0 ? placementOf(interfaces, cluster.kind, profile, entityOf) : null,
     shape: {
       baseType,
       attributes,
@@ -123,8 +129,9 @@ export function inferConventions(
   const profile = resolved.value ?? CSHARP_PROFILE;
   const types = new Map(facts.types.map((t) => [t.id, t]));
   const clusters = clusterTypes(facts, profile);
-  const layers = orderLayers(facts, buildTypeGraph(facts), clusters, profile);
+  const layers = orderLayers(facts, buildTypeGraph(facts, profile), clusters, profile);
   const slices = detectSlices(facts, clusters, layers, profile);
+  const entityOf: EntityOf = new Map(slices.flatMap((s) => s.components.flatMap((c) => c.typeIds.map((id) => [id, s.name] as const))));
   const template = deriveSliceTemplate(slices, clusters, layers);
   const layerOf = new Map(layers.map((l) => [l.kind, l]));
   const order = new Map(layers.map((l, i) => [l.kind, i]));
@@ -137,7 +144,7 @@ export function inferConventions(
     profile: resolved,
     layers,
     components: clusters
-      .map((c) => conventionFor(c, layerOf.get(c.kind), types, facts, profile))
+      .map((c) => conventionFor(c, layerOf.get(c.kind), types, facts, profile, entityOf))
       .sort((a, b) => (order.get(a.kind) ?? 0) - (order.get(b.kind) ?? 0)),
     sliceTemplate: template ? { ...template, source: 'detected' } : null,
   };
