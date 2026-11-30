@@ -1,5 +1,5 @@
 {
-  "name": "@slice-planner/core",
+  "name": "@keel/core",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",

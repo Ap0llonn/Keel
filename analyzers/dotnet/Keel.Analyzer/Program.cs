@@ -1,5 +1,5 @@
 using System.Text.Json;
-using SlicePlanner.Analyzer;
+using Keel.Analyzer;
 
 string? solution = null, repoRoot = null, output = null;
 for (var i = 0; i < args.Length; i++)
@@ -16,7 +16,7 @@ for (var i = 0; i < args.Length; i++)
 }
 if (solution is null || repoRoot is null)
 {
-    Console.Error.WriteLine("Usage: SlicePlanner.Analyzer --solution <path> --repo-root <path> [--out <file>]");
+    Console.Error.WriteLine("Usage: Keel.Analyzer --solution <path> --repo-root <path> [--out <file>]");
     return 2;
 }
 

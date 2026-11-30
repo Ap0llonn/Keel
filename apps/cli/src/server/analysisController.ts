@@ -1,4 +1,4 @@
-import type { ArchitectureMap, MapState } from '@slice-planner/core';
+import type { ArchitectureMap, MapState } from '@keel/core';
 
 /**
  * Holds the current map and runs at most one analysis at a time. Analyses and `exclusive` tasks

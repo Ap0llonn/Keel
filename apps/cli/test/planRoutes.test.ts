@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ArchitectureMap, Plan } from '@slice-planner/core';
+import type { ArchitectureMap, Plan } from '@keel/core';
 import { AnalysisController } from '../src/server/analysisController.js';
 import { createAppServer } from '../src/server/httpServer.js';
 
@@ -13,7 +13,7 @@ const map: ArchitectureMap = {
 const plan = (slice: string, updatedAt = 'a'): Plan => ({
   schemaVersion: 1, slice, createdAt: 'a', updatedAt, components: [], connections: [],
 });
-const H = { 'x-slice-planner': '1', 'content-type': 'application/json' };
+const H = { 'x-keel': '1', 'content-type': 'application/json' };
 
 describe('/api/plans', () => {
   let base: string;
@@ -56,7 +56,7 @@ describe('/api/plans', () => {
   it('rejects bad slugs and mismatches with 400', async () => {
     const body = { plan: plan('Order'), baseHash: null };
     for (const slug of ['..%2Fx', 'Order', 'a%2Fb', 'invoice']) {
-      const res = await raw([`PUT /api/plans/${slug} HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'x-slice-planner: 1',
+      const res = await raw([`PUT /api/plans/${slug} HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'x-keel: 1',
         `content-length: ${JSON.stringify(body).length}`], JSON.stringify(body));
       expect(res, slug).toMatch(/^HTTP\/1.1 400/);
     }
@@ -91,24 +91,24 @@ describe('/api/plans', () => {
     expect(cbody.error).toBeTruthy();
 
     const { writeFile } = await import('node:fs/promises');
-    await writeFile(join(repoRoot, '.planner', 'plans', 'order.json'), '{broken');
+    await writeFile(join(repoRoot, '.keel', 'plans', 'order.json'), '{broken');
     const invalid = await put('order', { plan: plan('Order', 'b'), baseHash: stored.hash });
     expect(invalid.status).toBe(409);
     expect(await invalid.json()).toMatchObject({ current: null, reason: 'invalid' });
 
     expect((await put('order', { plan: plan('Order', 'b'), baseHash: 'stale' }, '?force=1')).status).toBe(200);
 
-    expect((await fetch(`${base}/api/plans/order`, { method: 'DELETE', headers: { 'x-slice-planner': '1' } })).status).toBe(204);
-    expect(await readdir(join(repoRoot, '.planner', 'plans'))).toEqual([]);
+    expect((await fetch(`${base}/api/plans/order`, { method: 'DELETE', headers: { 'x-keel': '1' } })).status).toBe(204);
+    expect(await readdir(join(repoRoot, '.keel', 'plans'))).toEqual([]);
     // deleting a missing plan is idempotent
-    expect((await fetch(`${base}/api/plans/order`, { method: 'DELETE', headers: { 'x-slice-planner': '1' } })).status).toBe(204);
+    expect((await fetch(`${base}/api/plans/order`, { method: 'DELETE', headers: { 'x-keel': '1' } })).status).toBe(204);
   });
 
   it('renames with previousSlug', async () => {
     const a = await (await put('cart', { plan: plan('Cart'), baseHash: null })).json();
     const r = await put('basket', { plan: plan('Basket'), baseHash: a.hash, previousSlug: 'cart' });
     expect(r.status).toBe(200);
-    expect(await readdir(join(repoRoot, '.planner', 'plans'))).toEqual(['basket.json']);
+    expect(await readdir(join(repoRoot, '.keel', 'plans'))).toEqual(['basket.json']);
   });
 
   it('checks names against the language profile before saving', async () => {
@@ -120,8 +120,8 @@ describe('/api/plans', () => {
     const conv = (profile?: unknown) => JSON.stringify({
       schemaVersion: 1, generatedAt: '', solutionPath: '', layers: [], components: [], sliceTemplate: null, profile,
     });
-    const path = join(repoRoot, '.planner', 'conventions.json');
-    await mkdir(join(repoRoot, '.planner'), { recursive: true });
+    const path = join(repoRoot, '.keel', 'conventions.json');
+    await mkdir(join(repoRoot, '.keel'), { recursive: true });
     try {
       await writeFile(path, conv());
       const res = await put('dollar', { plan: bad, baseHash: null });
@@ -129,9 +129,9 @@ describe('/api/plans', () => {
       const body = await res.json();
       expect(body.error).toBe('Invalid names for this language');
       expect(body.problems.join('\n')).toContain('$Order');
-      expect(await rd(join(repoRoot, '.planner', 'plans'))).not.toContain('dollar.json');
+      expect(await rd(join(repoRoot, '.keel', 'plans'))).not.toContain('dollar.json');
 
-      const { CSHARP_PROFILE } = await import('@slice-planner/core');
+      const { CSHARP_PROFILE } = await import('@keel/core');
       const lax = { ...CSHARP_PROFILE, naming: { ...CSHARP_PROFILE.naming, identifier: '^[$A-Za-z_][$A-Za-z0-9_]*$' } };
       await writeFile(path, conv({ value: lax, sources: [], warnings: [] }));
       expect((await put('dollar', { plan: bad, baseHash: null })).status).toBe(200);

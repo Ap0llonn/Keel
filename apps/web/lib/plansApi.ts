@@ -1,4 +1,4 @@
-import type { Plan, StoredPlan } from '@slice-planner/core';
+import type { Plan, StoredPlan } from '@keel/core';
 import type { ConflictReason } from './planSession';
 
 export interface PlanFileError { file: string; message: string }
@@ -10,7 +10,7 @@ export type SaveResult =
   | { kind: 'error'; message: string };
 
 // The server only accepts plan writes carrying this header (blocks other web pages).
-const HEADERS = { 'x-slice-planner': '1' };
+const HEADERS = { 'x-keel': '1' };
 
 async function messageOf(res: Response): Promise<string> {
   try {

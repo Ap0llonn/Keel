@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ConventionsFileError, readConventions, readFacts, writeConventions, writeMap } from '@slice-planner/adapters';
-import { buildArchitectureMap, isColumn, type Column } from '@slice-planner/core';
+import { ConventionsFileError, readConventions, readFacts, writeConventions, writeMap } from '@keel/adapters';
+import { buildArchitectureMap, isColumn, type Column } from '@keel/core';
 import type { AnalysisController } from './analysisController.js';
 
 const MAX_BODY = 64 * 1024;

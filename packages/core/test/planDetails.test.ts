@@ -87,7 +87,7 @@ describe('planDetails', () => {
       { nodeId: 'A.B.Two', name: 'Two', file: null, missing: false },
     ]);
     expect(existing.every((c) => c.placeable)).toBe(true);
-    expect(d.warnings.filter((w) => w.includes('slice-planner analyze'))).toHaveLength(1);
+    expect(d.warnings.filter((w) => w.includes('keel analyze'))).toHaveLength(1);
   });
 
   it('reports files that already exist', () => {

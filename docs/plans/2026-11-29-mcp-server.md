@@ -1,8 +1,8 @@
-# Slice Planner — MCP Server and Plan Progress — Implementation Plan
+# Keel — MCP Server and Plan Progress — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** An AI agent reads a saved slice plan through a stdio MCP server (`slice-planner mcp`), gets a brief in the repo's conventions, and reports per-component/method status, which the map shows and the user can change.
+**Goal:** An AI agent reads a saved slice plan through a stdio MCP server (`keel mcp`), gets a brief in the repo's conventions, and reports per-component/method status, which the map shows and the user can change.
 
 **Architecture:**
 - **Core:** status model, `setStatus`, `resolveStatusTarget`, `mergeStatusChanges`, `planDetails`, `buildBrief`, and folding in `mergePlansIntoMap`, all pure.
@@ -12,7 +12,7 @@
 
 **Tech Stack:** existing (TypeScript 5, Zod 4, Vitest 5, commander, node:http, Next 16 static export) + `@modelcontextprotocol/sdk@^1.32` (peer `zod ^3.25 || ^4.0`).
 
-**Spec:** `docs/specs/2026-11-29-mcp-server-design.md` (parents: `2026-11-29-m3-slice-planning-design.md`, `2026-11-29-slice-planner-design.md`).
+**Spec:** `docs/specs/2026-11-29-mcp-server-design.md` (parents: `2026-11-29-m3-slice-planning-design.md`, `2026-11-29-keel-design.md`).
 
 ## Global Constraints
 
@@ -20,7 +20,7 @@
 - `PlanStatus = 'planned' | 'in_progress' | 'implemented' | 'done'`. Plans stay `schemaVersion: 1`, and `activity` defaults to `[]`, so every existing plan file and test fixture still parses.
 - `activity` keeps the newest **200** entries.
 - The agent (`by: 'agent'`) may set only `planned | in_progress | implemented`, and may not change an item whose status is `done`. The user may set anything.
-- The MCP process writes only `.planner/plans/*.json`, never runs the analyzer, and writes nothing to stdout except protocol. Logs go to stderr.
+- The MCP process writes only `.keel/plans/*.json`, never runs the analyzer, and writes nothing to stdout except protocol. Logs go to stderr.
 - Slugs are validated with `^[a-z0-9-]+$` everywhere.
 - New profile fields `templates.methodSignature` and `templates.param` are optional in `ProfileSchema` with **no Zod default** (a default would add them to every `conventions.json`); `formatSignature` falls back to `"{Return} {Name}({Params})"` and `"{Type} {Name}"`. With no override file, every existing conventions output stays byte-identical.
 - Folding never changes a plan file.
@@ -31,7 +31,7 @@
 1. **Old plan file without `activity` and with `status: "planned"` everywhere:** it loads in the web app and over MCP, and gains `"activity": []` only on its next save. (Task 1 test.)
 2. **Agent names a method shared by name on two components, or a name matching nothing:** `update_status` returns `isError` listing the candidate ids. It never updates the wrong item. (Task 1 `resolveStatusTarget` tests, Task 7 e2e.)
 3. **User marks `done` while the agent reports `implemented` on the same item, between two polls:** after the merge the item stays `done`, and both activity entries are kept. (Task 2 test.)
-4. **MCP started on a repo with no `.planner/map.json`, or one with an existing reference removed by re-analysis:** `get_plan` and `get_brief` still answer, with warnings, and list the item under "Not placeable". (Tasks 3 and 4 tests.)
+4. **MCP started on a repo with no `.keel/map.json`, or one with an existing reference removed by re-analysis:** `get_plan` and `get_brief` still answer, with warnings, and list the item under "Not placeable". (Tasks 3 and 4 tests.)
 5. **Re-analysis after implementation, when the plan's class `OrderSupervisor` now exists:** one node on the map, not two. Its planned connections attach to the real node with no duplicate edges, and a fully folded plan stays focusable. (Task 5 tests.)
 
 ---
@@ -122,7 +122,7 @@
   - A component renamed to `OrderService` (outside the class pattern) → `IOrderService` in the registration line.
   - A kind missing from `conventions.components` → `placeable: false` and one warning naming the component.
   - An existing reference whose node is gone → `existing.missing: true`, `placeable: false`, a warning.
-  - `map === null` → `existing.file: null` and a warning containing `slice-planner analyze`.
+  - `map === null` → `existing.file: null` and a warning containing `keel analyze`.
   - A file in `existingFiles` → `targets.exists: true`.
 - [ ] **Step 2: Run** `npm test -w packages/core -- planDetails profiles`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Build the registration line with `profile.templates.registration` (`withInterface` when there is an interface name, else `classOnly`) and `convention.shape.lifetime`. Return `null` when the convention has no `registration` or no lifetime.
@@ -208,12 +208,12 @@
 - [ ] **Step 4: Run** `npm test -w packages/adapters`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(adapters): updatePlan with retry; existing target files`.
 
-### Task 7: MCP server and `slice-planner mcp`
+### Task 7: MCP server and `keel mcp`
 
 **Files:**
 - Modify: `apps/cli/package.json` (add the dependency `@modelcontextprotocol/sdk@^1.32`)
 - Create: `apps/cli/src/mcp/server.ts`, `apps/cli/src/mcp/tools.ts`
-- Modify: `apps/cli/src/index.ts` (the `mcp` command), `README.md` (an "Use with an AI agent" section: `claude mcp add slice-planner -- node <path>/apps/cli/dist/index.js mcp`, a `.mcp.json` snippet, and the `/mcp__slice-planner__implement_plan <slug>` prompt)
+- Modify: `apps/cli/src/index.ts` (the `mcp` command), `README.md` (an "Use with an AI agent" section: `claude mcp add keel -- node <path>/apps/cli/dist/index.js mcp`, a `.mcp.json` snippet, and the `/mcp__keel__implement_plan <slug>` prompt)
 - Test: `apps/cli/test/mcp.test.ts`
 
 **Interfaces:**
@@ -234,9 +234,9 @@
     - `status: 'done'`;
     - an unknown slug, or `slug: '../x'`;
     - an ambiguous method name;
-    - a repo with no `conventions.json`, whose message contains `slice-planner analyze`.
+    - a repo with no `conventions.json`, whose message contains `keel analyze`.
   - `runMcp` writes nothing to `process.stdout` other than protocol messages. The check: spy on `process.stdout.write` during tool calls in the in-memory test and expect no calls.
-  - Startup on a folder with no `.planner/` rejects with a message naming the path.
+  - Startup on a folder with no `.keel/` rejects with a message naming the path.
 - [ ] **Step 2: Run** `npm test -w apps/cli -- mcp`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
   - Register input schemas with Zod. If the SDK's Zod typing clashes with core's Zod 4 instance, pass schemas built from the SDK-compatible import and note it in a comment.
@@ -244,8 +244,8 @@
   - `update_status` = `resolveStatusTarget` + `updatePlan(fn = setStatus(by 'agent'))`.
   - The `mcp` command calls `runMcp(resolve(repoPath))` and reports startup errors on stderr with exit code 1.
 - [ ] **Step 4: Run** `npm run build && npm test -w apps/cli`. Expected: PASS.
-- [ ] **Step 5: Smoke test over real stdio.** Send `initialize` + `tools/list` as JSON-RPC lines to `node apps/cli/dist/index.js mcp fixtures/<a fixture repo with .planner>`. Expected: one JSON response per request on stdout and nothing else. (The fixture repo needs `.planner/`, so create one in a temp copy if none exists.)
-- [ ] **Step 6: Commit** `feat(cli): slice-planner mcp server`.
+- [ ] **Step 5: Smoke test over real stdio.** Send `initialize` + `tools/list` as JSON-RPC lines to `node apps/cli/dist/index.js mcp fixtures/<a fixture repo with .keel>`. Expected: one JSON response per request on stdout and nothing else. (The fixture repo needs `.keel/`, so create one in a temp copy if none exists.)
+- [ ] **Step 6: Commit** `feat(cli): keel mcp server`.
 
 ### Task 8: Web session, status-only conflicts merge silently
 

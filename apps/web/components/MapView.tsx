@@ -6,7 +6,7 @@ import {
 } from '@xyflow/react';
 import { createPortal } from 'react-dom';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PlanStatus, PlanningMap, PlanningNode } from '@slice-planner/core';
+import type { PlanStatus, PlanningMap, PlanningNode } from '@keel/core';
 import { columnStackIndex, edgeHandles, HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W } from '../lib/layout';
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';

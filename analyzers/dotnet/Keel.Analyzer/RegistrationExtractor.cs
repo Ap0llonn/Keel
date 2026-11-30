@@ -1,7 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace SlicePlanner.Analyzer;
+namespace Keel.Analyzer;
 
 public static class RegistrationExtractor
 {

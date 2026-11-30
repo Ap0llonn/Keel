@@ -1,4 +1,4 @@
-import type { Column } from '@slice-planner/core';
+import type { Column } from '@keel/core';
 
 interface PairNode { id: string; name: string; row: string; column: Column; typeKind: string }
 interface PairEdge { from: string; to: string; kind: string; payload?: string | null }

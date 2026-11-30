@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PlanConflictError, deletePlan, listPlans, readConventions, savePlan } from '@slice-planner/adapters';
-import { PlanValidationError, checkPlanIdentifiers, parsePlan, profileOf, sliceSlug } from '@slice-planner/core';
+import { PlanConflictError, deletePlan, listPlans, readConventions, savePlan } from '@keel/adapters';
+import { PlanValidationError, checkPlanIdentifiers, parsePlan, profileOf, sliceSlug } from '@keel/core';
 
 const MAX_BODY = 1024 * 1024;
 const SLUG = /^[a-z0-9-]+$/;

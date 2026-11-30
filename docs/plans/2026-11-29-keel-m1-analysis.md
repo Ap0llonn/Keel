@@ -1,14 +1,14 @@
-# Slice Planner — Milestone 1: Analysis Engine — Implementation Plan
+# Keel — Milestone 1: Analysis Engine — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `slice-planner analyze <repo>` loads a .NET solution with Roslyn, infers its layers, naming conventions and slice template, prints a summary, and writes `.planner/conventions.json`.
+**Goal:** `keel analyze <repo>` loads a .NET solution with Roslyn, infers its layers, naming conventions and slice template, prints a summary, and writes `.keel/conventions.json`.
 
-**Architecture:** A C# console analyzer (Roslyn `MSBuildWorkspace`) emits a language-neutral *facts* JSON document. A pure-TypeScript `core` package turns facts into clusters → layers → slices → conventions. Thin adapters run the analyzer and read/write `.planner/`; a CLI wires them together. `core` performs no I/O.
+**Architecture:** A C# console analyzer (Roslyn `MSBuildWorkspace`) emits a language-neutral *facts* JSON document. A pure-TypeScript `core` package turns facts into clusters → layers → slices → conventions. Thin adapters run the analyzer and read/write `.keel/`; a CLI wires them together. `core` performs no I/O.
 
 **Tech Stack:** Node ≥ 20, npm workspaces, TypeScript 5, vitest, zod, commander · .NET SDK ≥ 8.0, C#, Microsoft.CodeAnalysis.Workspaces.MSBuild ≥ 4.14, Microsoft.Build.Locator, xunit.
 
-**Spec:** `docs/specs/2026-11-29-slice-planner-design.md` (§3, §4.3, §5.1–5.3, §6 milestone 1). Out of scope here: UI, plans, generator, MCP, LLM labeling, layer-violation/cycle reporting.
+**Spec:** `docs/specs/2026-11-29-keel-design.md` (§3, §4.3, §5.1–5.3, §6 milestone 1). Out of scope here: UI, plans, generator, MCP, LLM labeling, layer-violation/cycle reporting.
 
 ## Global Constraints
 
@@ -17,7 +17,7 @@
 - Every file path in facts and conventions is **repo-relative with forward slashes**.
 - Type ids are Roslyn fully-qualified metadata names without the `global::` prefix (e.g. `CleanApi.Application.Supervisors.UserSupervisor`, generic: `CleanApi.Infrastructure.Repositories.Repository`1`).
 - Analysis works without any API key or network access (beyond NuGet restore of the analyzer itself).
-- Output files live under `<repo>/.planner/`; the tool never modifies any other file in the analyzed repo.
+- Output files live under `<repo>/.keel/`; the tool never modifies any other file in the analyzed repo.
 - Analyzer target framework `net8.0` with `<RollForward>Major</RollForward>` so it runs on newer SDKs.
 
 ## Review Focus
@@ -33,7 +33,7 @@
 ## File Structure
 
 ```
-slice-planner/
+keel/
   package.json  tsconfig.base.json  .gitignore
   packages/core/
     src/facts/schema.ts            FactsDocument zod schema + parseFacts
@@ -53,15 +53,15 @@ slice-planner/
     src/conventionsStore.ts        readConventions / writeConventions
     test/*.test.ts
   apps/cli/
-    src/index.ts                   commander entry (bin: slice-planner)
+    src/index.ts                   commander entry (bin: keel)
     src/resolveSolution.ts
     src/analyzeCommand.ts
     src/printSummary.ts
     test/*.test.ts
   analyzers/dotnet/
-    SlicePlanner.Analyzer/          (csproj, Program.cs, SolutionLoader.cs, TypeExtractor.cs,
+    Keel.Analyzer/          (csproj, Program.cs, SolutionLoader.cs, TypeExtractor.cs,
                                      RegistrationExtractor.cs, EndpointExtractor.cs, FactsModels.cs)
-    SlicePlanner.Analyzer.Tests/    (xunit)
+    Keel.Analyzer.Tests/    (xunit)
   fixtures/dotnet/CleanApi/        test solution (see Task 6)
   fixtures/dotnet/TwoSolutions/    A.sln, B.sln (empty solutions, Task 9)
 ```
@@ -71,7 +71,7 @@ slice-planner/
 ### Task 1: Monorepo scaffold + facts schema
 
 **Files:**
-- Create: root `package.json`, `tsconfig.base.json`, `.gitignore` (`node_modules`, `dist`, `bin`, `obj`, `.planner` inside fixtures)
+- Create: root `package.json`, `tsconfig.base.json`, `.gitignore` (`node_modules`, `dist`, `bin`, `obj`, `.keel` inside fixtures)
 - Create: `packages/core/package.json`, `packages/core/tsconfig.json`, `packages/core/src/facts/schema.ts`, `packages/core/src/index.ts`
 - Test: `packages/core/test/facts.test.ts`, `packages/core/test/helpers.ts`
 
@@ -277,8 +277,8 @@ Rules (all "most common value across the kind's implementation members; ties →
   - `src/CleanApi.Domain`: `Entities/User.cs`, `Entities/Product.cs` (properties only).
   - `src/CleanApi.Infrastructure`: `Repositories/Repository.cs` (`abstract class Repository<T>` with one method), `UserRepository.cs`, `ProductRepository.cs` (`: Repository<User>, IUserRepository`).
   - References: Api → Application, Infrastructure; Infrastructure → Application, Domain; Application → Domain.
-- Create: `analyzers/dotnet/SlicePlanner.Analyzer/SlicePlanner.Analyzer.csproj` (net8.0, `RollForward=Major`), `FactsModels.cs`, `SolutionLoader.cs`, `TypeExtractor.cs`, `Program.cs`
-- Test: `analyzers/dotnet/SlicePlanner.Analyzer.Tests/` (xunit) with `TypeExtractorTests.cs`; target `net10.0`; a `[ModuleInitializer]` calling `MSBuildLocator.RegisterDefaults()`.
+- Create: `analyzers/dotnet/Keel.Analyzer/Keel.Analyzer.csproj` (net8.0, `RollForward=Major`), `FactsModels.cs`, `SolutionLoader.cs`, `TypeExtractor.cs`, `Program.cs`
+- Test: `analyzers/dotnet/Keel.Analyzer.Tests/` (xunit) with `TypeExtractorTests.cs`; target `net10.0`; a `[ModuleInitializer]` calling `MSBuildLocator.RegisterDefaults()`.
 
 **Interfaces:**
 - Produces (C#):
@@ -295,11 +295,11 @@ Rules (all "most common value across the kind's implementation members; ties →
     public static Task<FactsDocument> BuildAsync(string solutionPath, string repoRoot);
   }
   ```
-  CLI contract: `SlicePlanner.Analyzer --solution <path> --repo-root <path> [--out <file>]`; writes facts JSON to `--out` or stdout. Exit 0 success, 2 bad arguments, 3 solution could not be opened at all. Partial load failures go to `diagnostics`, not the exit code.
+  CLI contract: `Keel.Analyzer --solution <path> --repo-root <path> [--out <file>]`; writes facts JSON to `--out` or stdout. Exit 0 success, 2 bad arguments, 3 solution could not be opened at all. Partial load failures go to `diagnostics`, not the exit code.
 - `TypeExtractor` rules: only types declared in source (`DeclaringSyntaxReferences` non-empty, excluding generated/top-level `Program`); partial types emitted once with `file` = first declaration by path order; `bodyKind` = `notImplemented` when the body (or expression body) is a single `throw new NotImplementedException(...)`, `none` for abstract/interface/extern, else `implemented`; `references` = in-solution named types used in any member signature or body (via `SemanticModel` over each declaration); `constructorDependencies` from the public constructor with the most parameters. Implicitly declared members are skipped; positional record parameters count as properties. `registrations` and `endpoints` are empty arrays in this task.
 
 - [ ] **Step 1:** Create the fixture; run `dotnet build fixtures/dotnet/CleanApi/CleanApi.sln` → Build succeeded.
-- [ ] **Step 2: Write failing tests** (`dotnet test analyzers/dotnet/SlicePlanner.Analyzer.Tests`), each calling `FactsBuilder.BuildAsync(fixtureSln, fixtureRoot)`:
+- [ ] **Step 2: Write failing tests** (`dotnet test analyzers/dotnet/Keel.Analyzer.Tests`), each calling `FactsBuilder.BuildAsync(fixtureSln, fixtureRoot)`:
   - `Projects_HaveReferences` — `CleanApi.Api` references contain `CleanApi.Application` and `CleanApi.Infrastructure`.
   - `PartialType_EmittedOnce` — exactly one type with id `CleanApi.Application.Supervisors.UserSupervisor`; its methods include methods from both files; `file == "src/CleanApi.Application/Supervisors/UserSupervisor.Queries.cs"` is false and `file == "src/CleanApi.Application/Supervisors/UserSupervisor.cs"` is true.
   - `GenericBase_UsesMetadataName` — `UserRepository.baseType == "CleanApi.Infrastructure.Repositories.Repository`1"`.
@@ -309,7 +309,7 @@ Rules (all "most common value across the kind's implementation members; ties →
   - `Program_NotEmitted` — no type named `Program`.
 - [ ] **Step 3:** Run → FAIL.
 - [ ] **Step 4:** Implement models, loader (`MSBuildWorkspace.Create()`, collect `workspace.WorkspaceFailed` / `Diagnostics` messages into the diagnostics list), extractor, builder and `Program.cs`.
-- [ ] **Step 5:** Run `dotnet test analyzers/dotnet/SlicePlanner.Analyzer.Tests` → PASS.
+- [ ] **Step 5:** Run `dotnet test analyzers/dotnet/Keel.Analyzer.Tests` → PASS.
 - [ ] **Step 6:** Commit `feat(analyzer): Roslyn type extraction with CleanApi fixture`.
 
 ---
@@ -317,8 +317,8 @@ Rules (all "most common value across the kind's implementation members; ties →
 ### Task 7: Analyzer — DI registrations and endpoints
 
 **Files:**
-- Create: `analyzers/dotnet/SlicePlanner.Analyzer/RegistrationExtractor.cs`, `EndpointExtractor.cs`; wire into `FactsBuilder`
-- Test: `analyzers/dotnet/SlicePlanner.Analyzer.Tests/RegistrationAndEndpointTests.cs`
+- Create: `analyzers/dotnet/Keel.Analyzer/RegistrationExtractor.cs`, `EndpointExtractor.cs`; wire into `FactsBuilder`
+- Test: `analyzers/dotnet/Keel.Analyzer.Tests/RegistrationAndEndpointTests.cs`
 
 **Interfaces:**
 - Consumes: `FactsBuilder`, models (Task 6).
@@ -336,7 +336,7 @@ Rules (all "most common value across the kind's implementation members; ties →
   - `MinimalEndpoint` — one endpoint `{kind:"minimal", httpMethod:"GET", route:"/health", typeId:null}`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement both extractors and include them in `FactsBuilder`.
-- [ ] **Step 4:** Run `dotnet test analyzers/dotnet/SlicePlanner.Analyzer.Tests` → PASS.
+- [ ] **Step 4:** Run `dotnet test analyzers/dotnet/Keel.Analyzer.Tests` → PASS.
 - [ ] **Step 5:** Commit `feat(analyzer): DI registrations and endpoints`.
 
 ---
@@ -358,10 +358,10 @@ Rules (all "most common value across the kind's implementation members; ties →
   function readConventions(repoRoot: string): Promise<Conventions | null>   // null when file absent
   function writeConventions(repoRoot: string, c: Conventions): Promise<string> // returns written path; 2-space JSON + trailing newline
   ```
-  `analyzerProject` defaults to `analyzers/dotnet/SlicePlanner.Analyzer` resolved from the monorepo root (relative to this package's file location). `dotnetCommand` defaults to `dotnet` (overridable for tests). Runner checks `dotnet --version` first (ENOENT or non-zero → `DotnetNotFoundError`), then runs `dotnet run --project <analyzerProject> -c Release -- --solution <abs> --repo-root <abs> --out <tmpfile>`, reads and `parseFacts` the tmp file, deletes it.
+  `analyzerProject` defaults to `analyzers/dotnet/Keel.Analyzer` resolved from the monorepo root (relative to this package's file location). `dotnetCommand` defaults to `dotnet` (overridable for tests). Runner checks `dotnet --version` first (ENOENT or non-zero → `DotnetNotFoundError`), then runs `dotnet run --project <analyzerProject> -c Release -- --solution <abs> --repo-root <abs> --out <tmpfile>`, reads and `parseFacts` the tmp file, deletes it.
 
 - [ ] **Step 1: Write failing tests:**
-  - store: write then read in a temp dir round-trips; file is at `<tmp>/.planner/conventions.json`; read on empty dir → `null`.
+  - store: write then read in a temp dir round-trips; file is at `<tmp>/.keel/conventions.json`; read on empty dir → `null`.
   - runner: `dotnetCommand: 'definitely-not-dotnet-xyz'` rejects with `DotnetNotFoundError` and the exact message.
   - runner integration (skipped via `it.skipIf(!hasDotnet)`): running on `fixtures/dotnet/CleanApi/CleanApi.sln` resolves to facts with ≥ 1 type and 4 registrations.
 - [ ] **Step 2:** Run `npm test -w packages/adapters` → FAIL.
@@ -374,7 +374,7 @@ Rules (all "most common value across the kind's implementation members; ties →
 ### Task 9: CLI `analyze` command, end-to-end
 
 **Files:**
-- Create: `apps/cli/package.json` (`bin: { "slice-planner": "dist/index.js" }`), `src/index.ts`, `src/resolveSolution.ts`, `src/analyzeCommand.ts`, `src/printSummary.ts`
+- Create: `apps/cli/package.json` (`bin: { "keel": "dist/index.js" }`), `src/index.ts`, `src/resolveSolution.ts`, `src/analyzeCommand.ts`, `src/printSummary.ts`
 - Create: `fixtures/dotnet/TwoSolutions/A.sln`, `B.sln` (from `dotnet new sln`)
 - Test: `apps/cli/test/resolveSolution.test.ts`, `apps/cli/test/analyze.e2e.test.ts`
 
@@ -388,7 +388,7 @@ Rules (all "most common value across the kind's implementation members; ties →
   function analyze(repoRoot: string, opts: { solution?: string; now?: Date }): Promise<AnalyzeResult>
   function printSummary(r: AnalyzeResult): string
   ```
-  CLI: `slice-planner analyze [repoPath=.] [--solution <path>] [--json]`. `--json` prints the conventions JSON instead of the summary. Errors (`SolutionResolutionError`, `DotnetNotFoundError`, `AnalyzerFailedError`) print their message to stderr and exit 1.
+  CLI: `keel analyze [repoPath=.] [--solution <path>] [--json]`. `--json` prints the conventions JSON instead of the summary. Errors (`SolutionResolutionError`, `DotnetNotFoundError`, `AnalyzerFailedError`) print their message to stderr and exit 1.
 - `resolveSolution`: explicit → must exist, else error `Solution not found: <path>`. Otherwise search ≤ 3 directory levels, skipping `bin`, `obj`, `node_modules`, `.git`: one `.sln`/`.slnx` → it; several → error `Several solutions found:\n  <rel>\n  <rel>\nPass one with --solution <path>`; none → exactly one `.csproj` → it; else error `No .NET solution or project found in <repoRoot>`.
 - `analyze`: resolve → run analyzer → `inferConventions(facts, now)` → `mergeConventions(await readConventions(root), fresh)` → write → return with `facts.diagnostics`.
 - `printSummary` format:
@@ -409,11 +409,11 @@ Rules (all "most common value across the kind's implementation members; ties →
     - `conventions.layers` maps to `[Controller/entry/0, Supervisor/orchestration/1, Repository/data-access/2, Dto/model/3, Model/model/3]`.
     - `sliceTemplate.steps` = `[{Controller,false},{Supervisor,true},{Repository,true},{Dto,false},{Model,false}]`.
     - Supervisor convention `registration.callPattern == 'AddScoped<I{Name}Supervisor, {Name}Supervisor>()'`; Repository `baseType == 'CleanApi.Infrastructure.Repositories.Repository`1'`.
-    - `writtenPath` ends with `.planner/conventions.json`, and no other file in the temp copy changed (compare a file listing + mtimes before/after, excluding `.planner`, `bin`, `obj`).
+    - `writtenPath` ends with `.keel/conventions.json`, and no other file in the temp copy changed (compare a file listing + mtimes before/after, excluding `.keel`, `bin`, `obj`).
     - re-run after editing the Supervisor entry to `source:'user-edited', naming.classPattern:'{Name}Orchestrator'` → the edit is still there.
     - `printSummary` output contains `Controller → Supervisor (I+impl) → Repository (I+impl) → Dto → Model`.
 - [ ] **Step 2:** Run `npm test -w apps/cli` → FAIL.
 - [ ] **Step 3:** Implement the four files.
-- [ ] **Step 4:** Run `npm test` (all packages) and `dotnet test analyzers/dotnet/SlicePlanner.Analyzer.Tests` → all PASS.
-- [ ] **Step 5:** Manual check: `npm run build -w apps/cli && node apps/cli/dist/index.js analyze fixtures/dotnet/CleanApi` prints the summary; then `git status` shows only `fixtures/dotnet/CleanApi/.planner/` (gitignored) — delete it.
+- [ ] **Step 4:** Run `npm test` (all packages) and `dotnet test analyzers/dotnet/Keel.Analyzer.Tests` → all PASS.
+- [ ] **Step 5:** Manual check: `npm run build -w apps/cli && node apps/cli/dist/index.js analyze fixtures/dotnet/CleanApi` prints the summary; then `git status` shows only `fixtures/dotnet/CleanApi/.keel/` (gitignored) — delete it.
 - [ ] **Step 6:** Commit `feat(cli): analyze command end-to-end`.

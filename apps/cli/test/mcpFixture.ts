@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import {
   buildArchitectureMap, createSlicePlan, inferConventions, serializePlan,
   type FactsDocument, type MethodFact, type TypeFact,
-} from '@slice-planner/core';
+} from '@keel/core';
 
 const now = new Date('2026-11-29T12:00:00Z');
 
@@ -80,16 +80,16 @@ function facts(): FactsDocument {
   };
 }
 
-/** A temp repo with `.planner/conventions.json`, `.planner/map.json` and the Order preset plan saved. */
+/** A temp repo with `.keel/conventions.json`, `.keel/map.json` and the Order preset plan saved. */
 export async function makeRepo(o: { conventions?: boolean; map?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'sp-mcp-'));
   const f = facts();
   const conventions = inferConventions(f, now);
   const map = buildArchitectureMap(f, conventions);
   const plan = createSlicePlan({ slice: 'Order', ops: ['get', 'create'], now }, map, conventions, []);
-  await mkdir(join(root, '.planner', 'plans'), { recursive: true });
-  if (o.conventions !== false) await writeFile(join(root, '.planner', 'conventions.json'), JSON.stringify(conventions, null, 2));
-  if (o.map !== false) await writeFile(join(root, '.planner', 'map.json'), JSON.stringify(map, null, 2));
-  await writeFile(join(root, '.planner', 'plans', 'order.json'), serializePlan(plan));
+  await mkdir(join(root, '.keel', 'plans'), { recursive: true });
+  if (o.conventions !== false) await writeFile(join(root, '.keel', 'conventions.json'), JSON.stringify(conventions, null, 2));
+  if (o.map !== false) await writeFile(join(root, '.keel', 'map.json'), JSON.stringify(map, null, 2));
+  await writeFile(join(root, '.keel', 'plans', 'order.json'), serializePlan(plan));
   return { root, plan };
 }

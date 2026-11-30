@@ -1,6 +1,6 @@
-# Slice Planner — Milestone 3: Planning a New Slice on the Map — Design
+# Keel — Milestone 3: Planning a New Slice on the Map — Design
 
-*Date: 2026-11-29. Status: approved. Extends `2026-11-29-slice-planner-design.md` (§5.4 Canvas, §5.5 Plan file, §6 milestone 3) and `2026-11-29-m2-map-view-design.md`.*
+*Date: 2026-11-29. Status: approved. Extends `2026-11-29-keel-design.md` (§5.4 Canvas, §5.5 Plan file, §6 milestone 3) and `2026-11-29-m2-map-view-design.md`.*
 
 ## Intent
 
@@ -19,18 +19,18 @@ Why: portfolio project the author also wants to use daily at work. Planning "an 
    - Connect a planned component to another planned component **or to an existing type** (e.g. `OrderSupervisor → UserRepository`), with an optional payload type on the connection.
    - Plan new methods on an **existing** component; it then appears in the plan as an `existing` reference.
 4. **Focus mode** toggle: hides every row except the plan's row, plus the existing types the plan connects to or plans methods on.
-5. Plans are **autosaved** to `.planner/plans/<slug>.json` shortly after each change; a header indicator shows "Saving… / Saved / Save failed". Plans reload when the app opens and show on the map.
+5. Plans are **autosaved** to `.keel/plans/<slug>.json` shortly after each change; a header indicator shows "Saving… / Saved / Save failed". Plans reload when the app opens and show on the map.
 6. For every planned component the inspector shows the **target names and files** derived from conventions (e.g. `IOrderSupervisor` in `src/CleanApi.Application/Supervisors/IOrderSupervisor.cs`) — display only, nothing written.
 
 **Non-goals:** generating files, wiring steps, prompt export (M4); MCP and status detection (M5); free-form canvas (later); undo/redo; multi-user editing.
 
-**Anti-goals:** the app writing anything outside `.planner/plans/` in this milestone; a plan that silently loses edits; presets that ignore the repo's naming and impose a generic one.
+**Anti-goals:** the app writing anything outside `.keel/plans/` in this milestone; a plan that silently loses edits; presets that ignore the repo's naming and impose a generic one.
 
 ## Constraints
 
 - Business logic lives in `packages/core` (pure, no I/O) so a desktop or hosted shell can reuse it. Plan schema, preset expansion, naming inference, target derivation, and all edit operations are core functions.
 - Plan files are plain JSON, committed with the repo (unlike `map.json`, which stays ignored).
-- Same server guards as M2: loopback host check; every mutating request needs the `x-slice-planner: 1` header.
+- Same server guards as M2: loopback host check; every mutating request needs the `x-keel: 1` header.
 - Re-analysis never modifies plans.
 
 ## Approaches (chosen: A)
@@ -70,7 +70,7 @@ PlannedMethod { id, name, params: { name, type }[], returnType: string, note: st
 ```
 
 - Zod schema `PlanSchema`, `parsePlan(json)` throws `PlanValidationError` listing the problems.
-- Slug: slice name in kebab-case → `.planner/plans/order.json`. Renaming the slice renames the file (server deletes the old one after writing the new one).
+- Slug: slice name in kebab-case → `.keel/plans/order.json`. Renaming the slice renames the file (server deletes the old one after writing the new one).
 - Identifiers (slice, component, method, parameter, property names) are validated as C# identifiers; types are free text (generic syntax allowed).
 - Interface pairing is not stored: a `new` component whose kind has an `interfacePattern` implies its interface; methods are planned once and belong to both. On the map a planned paired component is **one node** showing both names (`IOrderSupervisor / OrderSupervisor`).
 - **Existing paired types:** an `existing` component and any connection to an existing paired type store the **class** node id, whichever of the two nodes the user clicked or dropped on. Methods planned on it belong to interface and class. When the class node is missing but the interface exists (or the type is unpaired), the id of the node that exists is stored.

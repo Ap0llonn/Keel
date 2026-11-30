@@ -2,7 +2,7 @@ using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.MSBuild;
 
-namespace SlicePlanner.Analyzer;
+namespace Keel.Analyzer;
 
 public static class SolutionLoader
 {

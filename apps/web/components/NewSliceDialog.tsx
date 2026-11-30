@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   CRUD_OPS, PlanEditError, createSlicePlan, profileOf,
   type ArchitectureMap, type Conventions, type CrudOp, type Plan,
-} from '@slice-planner/core';
+} from '@keel/core';
 
 const LABEL: Record<CrudOp, string> = { get: 'Get', list: 'List', create: 'Create', update: 'Update', delete: 'Delete' };
 const DEFAULT_OPS: CrudOp[] = ['get', 'list', 'create'];

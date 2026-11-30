@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CSHARP_PROFILE, formatSignature, isLanguageId, resolveProfile } from '../src/index.js';
 
-const P = '.planner/profiles/csharp.json';
+const P = '.keel/profiles/csharp.json';
 
 describe('resolveProfile', () => {
   it('returns the built-in profile with no layers', () => {
@@ -52,7 +52,7 @@ describe('resolveProfile', () => {
     const r = resolveProfile('kotlin', []);
     expect(r.value).toBeNull();
     expect(r.warnings.join('\n')).toContain('No profile for "kotlin"');
-    expect(r.warnings.join('\n')).toContain('.planner/profiles/kotlin.json');
+    expect(r.warnings.join('\n')).toContain('.keel/profiles/kotlin.json');
   });
 
   it('names the root when a file is not an object', () => {

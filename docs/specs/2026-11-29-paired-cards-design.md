@@ -1,4 +1,4 @@
-# Slice Planner — Paired Cards and Vertical Links — Design
+# Keel — Paired Cards and Vertical Links — Design
 
 *Date: 2026-11-29. Status: approved. A small change on top of `2026-11-29-role-columns-design.md`.*
 

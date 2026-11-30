@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "slice-planner-fixture",
+      "name": "keel-fixture",
       "runtimeExecutable": "node",
       "runtimeArgs": ["apps/cli/dist/index.js", "fixtures/dotnet/CleanApi", "--no-open", "--port", "4400"],
       "port": 4400

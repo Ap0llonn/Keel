@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace SlicePlanner.Analyzer.Tests;
+namespace Keel.Analyzer.Tests;
 
 /// <summary>Shapes real repositories have that the base fixture does not.</summary>
 public class RealWorldRepoTests
@@ -19,7 +19,7 @@ public class RealWorldRepoTests
         foreach (var d in Directory.GetDirectories(from))
         {
             var name = Path.GetFileName(d);
-            if (name is "bin" or ".planner" || (name == "obj" && !keepObj)) continue;
+            if (name is "bin" or ".keel" || (name == "obj" && !keepObj)) continue;
             Copy(d, Path.Combine(to, name), keepObj);
         }
     }
@@ -41,7 +41,7 @@ public class RealWorldRepoTests
             """);
         var facts = await FactsBuilder.BuildAsync(Path.Combine(root, "CleanApi.slnx"), root);
         Assert.Equal(4, facts.Projects.Count);
-        Assert.Equal(4, facts.Registrations.Count);
+        Assert.Equal(6, facts.Registrations.Count);
         Assert.Equal("CleanApi.slnx", facts.SolutionPath);
     }
 

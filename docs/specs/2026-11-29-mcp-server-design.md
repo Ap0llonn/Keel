@@ -1,33 +1,33 @@
-# Slice Planner — MCP Server and Plan Progress — Design
+# Keel — MCP Server and Plan Progress — Design
 
-*Date: 2026-11-29. Status: approved. Extends `2026-11-29-slice-planner-design.md` (§5.6 c MCP server, §5.7 status model, §6 milestones 4–5) and `2026-11-29-m3-slice-planning-design.md` (plan model, autosave, conflicts).*
+*Date: 2026-11-29. Status: approved. Extends `2026-11-29-keel-design.md` (§5.6 c MCP server, §5.7 status model, §6 milestones 4–5) and `2026-11-29-m3-slice-planning-design.md` (plan model, autosave, conflicts).*
 
 ## Intent
 
 An AI coding agent (Claude Code first) reads a saved slice plan through an MCP server, gets everything it needs to write the slice in the repo's own conventions, and **reports its progress** per component and method. The progress shows on the map.
 
-Why: the planner is only useful at work if a plan turns into code without retyping it into a prompt. The agent already has the repo and writes the code itself; Slice Planner's job is to tell it exactly what to build, where, and in which style, and to show how far it got.
+Why: the planner is only useful at work if a plan turns into code without retyping it into a prompt. The agent already has the repo and writes the code itself; Keel's job is to tell it exactly what to build, where, and in which style, and to show how far it got.
 
 This is the MCP part of milestone 5, plus the part of milestone 4's prompt export that the agent needs (the "brief"). It is not the file generator, wiring-step automation or automatic status detection.
 
 ## Goals
 
-1. `slice-planner mcp [repoPath]` runs an MCP server over **stdio** for one repo. A user adds it once to their agent's config (e.g. `claude mcp add slice-planner -- npx slice-planner mcp`), and the agent starts it on demand. It works whether or not `slice-planner serve` is running.
+1. `keel mcp [repoPath]` runs an MCP server over **stdio** for one repo. A user adds it once to their agent's config (e.g. `claude mcp add keel -- npx keel mcp`), and the agent starts it on demand. It works whether or not `keel serve` is running.
 2. MCP tools:
    - `list_plans`: every plan with its slug, slice, `updatedAt` and status counts, plus invalid plan files with their errors.
    - `get_plan(slug)`: the plan, enriched (see "Plan details") with each new component's targets, its kind's conventions, the registration line to add, and, for existing components, the file they live in.
    - `get_brief(slug)`: the same content as one markdown document written as instructions to implement the slice.
    - `update_status(slug, component, method?, status, note?)`: sets the status of a component or one of its methods.
-3. One MCP **prompt**, `implement_plan(slug)`, which returns the brief. In Claude Code it shows up as a slash command, so a user can type `/mcp__slice-planner__implement_plan order`.
+3. One MCP **prompt**, `implement_plan(slug)`, which returns the brief. In Claude Code it shows up as a slash command, so a user can type `/mcp__keel__implement_plan order`.
 4. Plan status grows from `'planned'` to `planned | in_progress | implemented | done`, on components and methods. Every change is recorded in a plan-level activity log (when, by whom, what, note).
 5. The map shows each planned component's status (and "+N planned" badges on existing components count only methods not yet `done`). The inspector shows the status of the component and each method, lets the user change them, and lists that component's activity.
 6. **Folding after re-analysis:** once a planned component's code exists (its class name is a node on the re-analyzed map), the planned node is hidden and the real node carries the plan's status chip. Planned methods on existing components that now exist on the real node stop counting in the "+N planned" badge. Display only, not status detection.
 7. When the agent changes a status while the user has unsaved edits to the same plan, the browser merges the status change into the user's edits silently. The conflict dialog appears only when the plan content itself changed on disk.
 
-**Non-goals:** generating files or scaffolds; applying wiring steps (DI registration etc.) automatically; detecting status from code; the agent editing the plan (adding components or methods, renaming); an HTTP MCP transport; a "Copy prompt" button or `slice-planner brief` CLI command (the core brief builder makes both cheap later); serving source file contents over MCP (the agent reads the repo itself).
+**Non-goals:** generating files or scaffolds; applying wiring steps (DI registration etc.) automatically; detecting status from code; the agent editing the plan (adding components or methods, renaming); an HTTP MCP transport; a "Copy prompt" button or `keel brief` CLI command (the core brief builder makes both cheap later); serving source file contents over MCP (the agent reads the repo itself).
 
 **Anti-goals:**
-- The MCP server writing anything outside `.planner/plans/`.
+- The MCP server writing anything outside `.keel/plans/`.
 - An agent status update that silently drops the user's edits, or a user save that silently drops the agent's status updates.
 - Anything written to stdout by the MCP process other than protocol messages (it corrupts the stdio stream).
 - A brief that imposes generic naming or placement instead of the repo's conventions.
@@ -36,14 +36,14 @@ This is the MCP part of milestone 5, plus the part of milestone 4's prompt expor
 
 - Business logic in `packages/core` (pure): status model, status edit operation, plan details, brief builder, status merge. File access in `packages/adapters`. `apps/cli` only wires the MCP SDK to them.
 - The plan file stays the only store (overall design §5.5). The MCP process and the web server are separate processes writing the same files; both use the existing hash check (`savePlan` with `baseHash`) and atomic temp-file-plus-rename writes.
-- The MCP server reads the cached `.planner/conventions.json` and `.planner/map.json`. It never runs the analyzer (needs the .NET SDK, takes seconds to minutes). If they are missing it says so and tells the agent to ask the user to run `slice-planner analyze`.
+- The MCP server reads the cached `.keel/conventions.json` and `.keel/map.json`. It never runs the analyzer (needs the .NET SDK, takes seconds to minutes). If they are missing it says so and tells the agent to ask the user to run `keel analyze`.
 - Plans keep `schemaVersion: 1`; the new fields are optional with defaults, so every existing plan file still loads.
 
 ## Approaches (chosen: A)
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A** | **`slice-planner mcp` subcommand over stdio, reading and writing plan files directly through the adapters** | Works without the web app; the agent launches it itself; no network surface. Two processes can write a plan, handled by the hash check plus retry. |
+| **A** | **`keel mcp` subcommand over stdio, reading and writing plan files directly through the adapters** | Works without the web app; the agent launches it itself; no network surface. Two processes can write a plan, handled by the hash check plus retry. |
 | B | Streamable HTTP endpoint on the running server (`127.0.0.1:4400/mcp`) | One process and shared in-process locks, but `serve` must be running, and an HTTP MCP endpoint needs DNS-rebinding/origin protection. |
 | C | Both | A now; tool logic is transport-free, so B can be added later cheaply. |
 
@@ -123,7 +123,7 @@ PlanDetails {
 
 Markdown, in this order:
 
-1. **Goal**: "Implement the `Order` slice planned in Slice Planner." Repo language and solution path.
+1. **Goal**: "Implement the `Order` slice planned in Keel." Repo language and solution path.
 2. **Rules**: follow the example files' style exactly; create the listed files only where listed; do not rename or restructure existing code beyond the listed changes; after each method compiles call `update_status` with `implemented`, set `in_progress` when starting a component; never set `done`; if the plan is wrong or incomplete, keep going where possible and say what differs in the status `note` instead of improvising silently.
 3. **Files to create**: one entry per new component (interface first when paired): path, project, namespace, kind, base type, attributes, constructor injection, the example files to imitate.
 4. **Members**: per component, its methods (signature + note + status) or model properties.
@@ -140,7 +140,7 @@ Items already `done` are listed with "(done, skip)". Warnings from `planDetails`
 
 ### MCP server (`apps/cli/src/mcp/`)
 
-- `@modelcontextprotocol/sdk`, `StdioServerTransport`. Server name `slice-planner`, version from `package.json`.
+- `@modelcontextprotocol/sdk`, `StdioServerTransport`. Server name `keel`, version from `package.json`.
 - `repoRoot` is resolved once at startup from the argument (default: current directory, which is the project root when Claude Code launches it). Every slug is validated with `^[a-z0-9-]+$`.
 - All logging goes to stderr.
 - Each tool returns its result as JSON text (`get_plan`, `list_plans`, `update_status`) or markdown (`get_brief`). Errors (unknown slug, invalid plan file, unknown component, `done` refused, missing conventions) are returned as tool errors (`isError: true`) with a message the agent can act on, never thrown out of the process.
@@ -149,7 +149,7 @@ Items already `done` are listed with "(done, skip)". Warnings from `planDetails`
 
 ### CLI
 
-- `slice-planner mcp [repoPath]`: starts the server; exits when stdin closes. Fails at startup with a clear stderr message if `repoPath` has no `.planner/` folder.
+- `keel mcp [repoPath]`: starts the server; exits when stdin closes. Fails at startup with a clear stderr message if `repoPath` has no `.keel/` folder.
 - `README` section: how to add it to Claude Code (`claude mcp add`, or a project `.mcp.json` snippet), and the `implement_plan` prompt.
 
 ### Server and web

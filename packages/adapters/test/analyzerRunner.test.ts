@@ -29,7 +29,7 @@ describe('runDotnetAnalyzer environment', () => {
     await cp(fixture, repo, { recursive: true });
     await writeFile(join(repo, 'global.json'), '{ "sdk": { "version": "1.0.100" } }');
     const previous = process.cwd();
-    process.chdir(repo); // users run slice-planner from inside their repo
+    process.chdir(repo); // users run keel from inside their repo
     try {
       const error = await runDotnetAnalyzer({ solutionPath: join(repo, "CleanApi.sln"), repoRoot: repo }).then(
         () => null,

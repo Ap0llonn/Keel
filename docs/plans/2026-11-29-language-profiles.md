@@ -1,8 +1,8 @@
-# Slice Planner — Language Profiles — Implementation Plan
+# Keel — Language Profiles — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace core's hard-coded C# conventions with per-language JSON profiles. Core ships a built-in profile and each repo can override it with `.planner/profiles/<language>.json`; core picks the profile from the language the analyzer reports.
+**Goal:** Replace core's hard-coded C# conventions with per-language JSON profiles. Core ships a built-in profile and each repo can override it with `.keel/profiles/<language>.json`; core picks the profile from the language the analyzer reports.
 
 **Architecture:**
 - **Core:** gains `profiles/`, holding the built-in `csharp.json`, the Zod schemas, `mergeProfile` and `resolveProfile`. Every C#-specific function takes a `Profile` parameter, defaulting to the built-in C# profile so existing call sites and tests keep working.
@@ -12,13 +12,13 @@
 
 **Tech Stack:** existing (TypeScript 5, Zod 4, Vitest 5, commander, node:http, Next 16 static export, .NET 8 + Roslyn for the analyzer).
 
-**Spec:** `docs/specs/2026-11-29-language-profiles-design.md` (parents: `2026-11-29-m3-slice-planning-design.md`, `2026-11-29-slice-planner-design.md`).
+**Spec:** `docs/specs/2026-11-29-language-profiles-design.md` (parents: `2026-11-29-m3-slice-planning-design.md`, `2026-11-29-keel-design.md`).
 
 ## Global Constraints
 
 - Core has no I/O. Adapters read files; core validates, merges and resolves.
-- Profiles are project config only: the one override location is `<repo>/.planner/profiles/<language>.json`. There is no home-directory or personal layer.
-- Priority, lowest to highest: built-in < repo file < learned from the code < manual edits in `.planner/conventions.json` (`source` ≠ `'detected'`).
+- Profiles are project config only: the one override location is `<repo>/.keel/profiles/<language>.json`. There is no home-directory or personal layer.
+- Priority, lowest to highest: built-in < repo file < learned from the code < manual edits in `.keel/conventions.json` (`source` ≠ `'detected'`).
 - With no override file, every existing test keeps its current expectations. The only change to conventions output is the new `language` and `profile` fields.
 - Profile language id: `^[a-z0-9-]+$`, checked before it is used in a path.
 - Unknown keys in a profile file are errors. When merging, arrays and scalars replace the lower value and an explicit `null` replaces too.
@@ -59,13 +59,13 @@
 - [ ] **Step 1: Write the failing tests** in `profiles.test.ts`:
   - `resolveProfile('csharp', [])` → `{ value: CSHARP_PROFILE, sources: [], warnings: [] }`.
   - `CSHARP_PROFILE.templates.interface === 'I{Name}'`, `.file === '{Name}.cs'`, `.async` equals `{ wrapper: 'Task<{T}>', voidWrapper: 'Task', suffix: 'Async' }`.
-  - **Partial async suffix:** a layer `{ path: '.planner/profiles/csharp.json', json: { templates: { async: { suffix: '' } } } }` → `value.templates.async` equals `{ wrapper: 'Task<{T}>', voidWrapper: 'Task', suffix: '' }`, and `sources` equals `['.planner/profiles/csharp.json']`.
+  - **Partial async suffix:** a layer `{ path: '.keel/profiles/csharp.json', json: { templates: { async: { suffix: '' } } } }` → `value.templates.async` equals `{ wrapper: 'Task<{T}>', voidWrapper: 'Task', suffix: '' }`, and `sources` equals `['.keel/profiles/csharp.json']`.
   - **Explicit null:** a layer `{ templates: { interface: null } }` → `value.templates.interface === null`.
   - **Arrays replace:** a layer `{ detection: { entryAttributes: ['Controller'] } }` → `['Controller']`, not concatenated.
-  - **Unknown key:** a layer `{ templates: { fiel: 'x' } }` → `value` deep-equals `CSHARP_PROFILE`, and `warnings[0]` contains `.planner/profiles/csharp.json` and `templates`.
+  - **Unknown key:** a layer `{ templates: { fiel: 'x' } }` → `value` deep-equals `CSHARP_PROFILE`, and `warnings[0]` contains `.keel/profiles/csharp.json` and `templates`.
   - **Parse error:** a layer `{ path: 'p.json', error: 'Unexpected token' }` → a warning containing `p.json: Unexpected token`, and the built-in value is kept.
   - **Language mismatch:** a layer `{ language: 'kotlin' }` resolved for `'csharp'` → skipped, with a warning mentioning `"kotlin"`.
-  - **Unknown language:** `resolveProfile('kotlin', [])` → `value === null`, with a warning containing `No profile for "kotlin"` and `.planner/profiles/kotlin.json`.
+  - **Unknown language:** `resolveProfile('kotlin', [])` → `value === null`, with a warning containing `No profile for "kotlin"` and `.keel/profiles/kotlin.json`.
   - **Incomplete new language:** `kotlin` with a layer that has only `{ templates: { file: '{Name}.kt' } }` → `value === null`, and a warning listing the missing `naming`.
   - **Complete new language:** `kotlin` with a complete layer (`CSHARP_PROFILE` cloned, with `language: 'kotlin'` and `file: '{Name}.kt'`) → `value.templates.file === '{Name}.kt'`.
   - `isLanguageId('csharp')` is true; `'../x'`, `'CSharp'` and `'c#'` are false.
@@ -82,7 +82,7 @@
     - a layer whose `language` doesn't match is skipped, with a warning;
     - every other layer is merged and its path added to `sources`.
 
-    Finish with `ProfileSchema.safeParse`. On failure, `value` is `null` and the warning text is `No profile for "<language>": add .planner/profiles/<language>.json (see slice-planner profile show --language csharp for the format)`, followed by the missing paths.
+    Finish with `ProfileSchema.safeParse`. On failure, `value` is `null` and the warning text is `No profile for "<language>": add .keel/profiles/<language>.json (see keel profile show --language csharp for the format)`, followed by the missing paths.
 
 - [ ] **Step 4: Run the tests and the build.** Run `npm test -w packages/core -- profiles` and `npm run build -w packages/core`. Expected: PASS, and `dist/profiles/csharp.json` exists.
 
@@ -213,22 +213,22 @@
 **Interfaces:**
 - Consumes: `ProfileLayer`, `isLanguageId` and `resolveProfile` (Task 1); `inferConventions(facts, now, resolved)` (Task 3).
 - Produces:
-  - `profilePath(repoRoot, language) = <repo>/.planner/profiles/<language>.json`;
+  - `profilePath(repoRoot, language) = <repo>/.keel/profiles/<language>.json`;
   - `readProfileLayers(repoRoot: string, language: string): Promise<ProfileLayer[]>`. It returns `[]` when the file is missing and never throws for a bad file. Layer paths are repo-relative with forward slashes.
 
 - [ ] **Step 1: Write the failing tests** in `profileStore.test.ts`, using a temp dir:
   - No file → `[]`.
-  - A valid file → `[{ path: '.planner/profiles/csharp.json', json }]`.
+  - A valid file → `[{ path: '.keel/profiles/csharp.json', json }]`.
   - `'{nope'` → one layer with `error` containing `not valid JSON`.
-  - **Bad language id (Review Focus 4):** `readProfileLayers(dir, '../x')` → `[{ path: '.planner/profiles/../x.json', error: 'invalid language id "../x"' }]`, and nothing is read. A spy on the read function is a test detail; it's enough to put a file at `<dir>/x.json` and assert it is not returned as `json`.
+  - **Bad language id (Review Focus 4):** `readProfileLayers(dir, '../x')` → `[{ path: '.keel/profiles/../x.json', error: 'invalid language id "../x"' }]`, and nothing is read. A spy on the read function is a test detail; it's enough to put a file at `<dir>/x.json` and assert it is not returned as `json`.
 
   In `analyze.e2e.test.ts` (dotnet-gated like its neighbours), after copying the fixture:
-  - write `.planner/profiles/csharp.json` with `{"templates":{"file":"{Name}.cs.txt"}}` → every `filePattern` in `conventions.json` ends in `.cs.txt`, and `profile.sources` equals `['.planner/profiles/csharp.json']`;
+  - write `.keel/profiles/csharp.json` with `{"templates":{"file":"{Name}.cs.txt"}}` → every `filePattern` in `conventions.json` ends in `.cs.txt`, and `profile.sources` equals `['.keel/profiles/csharp.json']`;
   - **Broken profile (Review Focus 1):** with `{"templates":{"fiel":1}}` instead, analysis succeeds, `filePattern` ends in `.cs`, and `profile.warnings` has one entry naming the file.
 - [ ] **Step 2: Run them to see them fail.** Run `npm test -w packages/adapters -- profileStore` and `npm test -w apps/cli -- analyze`. Expected: FAIL.
 - [ ] **Step 3: Implement.** In `analyze()`, after the facts are in, call `readProfileLayers(root, facts.language)`, then `resolveProfile`, then `inferConventions(facts, now, resolved)`. `runAnalysis` needs no change, because `buildArchitectureMap` reads the warnings from the conventions.
 - [ ] **Step 4: Run the tests.** Run `npm run build -w packages/core -w packages/adapters && npm test -w packages/adapters && npm test -w apps/cli`. Expected: PASS.
-- [ ] **Step 5: Commit.** `feat(adapters,cli): load .planner/profiles/<language>.json into analysis`
+- [ ] **Step 5: Commit.** `feat(adapters,cli): load .keel/profiles/<language>.json into analysis`
 
 ### Task 6: `profile show` command and identifier check on save
 
@@ -243,7 +243,7 @@
 
 - [ ] **Step 1: Write the failing tests.**
   - **No repo file:** `profileShow(emptyDir)` gives `ok: true`, and `text` starts with the pretty JSON of `CSHARP_PROFILE` (2 spaces), followed by a line `Sources: built-in`.
-  - **Repo file present:** with a repo file, the line reads `Sources: built-in, .planner/profiles/csharp.json`.
+  - **Repo file present:** with a repo file, the line reads `Sources: built-in, .keel/profiles/csharp.json`.
   - **Language defaults:** with `conventions.json` holding `language: 'kotlin'` and no `kotlin.json`, the result is `ok: false` and `text` contains `No profile for "kotlin"`. With `--language csharp` (`profileShow(dir, 'csharp')`) it is `ok: true`.
   - **Save check:** in `planRoutes.test.ts`, a `PUT /api/plans/order` with a component named `$Order` against C# conventions gets `400` with `problems` containing `$Order`, and nothing is written. The same PUT with conventions whose `profile.value` allows `$` gets `200`.
 - [ ] **Step 2: Run them to see them fail.** Run `npm test -w apps/cli -- profileCommand planRoutes`. Expected: FAIL.
@@ -281,15 +281,15 @@
 ### Task 8: Analyzer reports its language
 
 **Files:**
-- Modify: `analyzers/dotnet/SlicePlanner.Analyzer/FactsModels.cs`, `FactsBuilder.cs`
-- Test: `analyzers/dotnet/SlicePlanner.Analyzer.Tests/TypeExtractorTests.cs`
+- Modify: `analyzers/dotnet/Keel.Analyzer/FactsModels.cs`, `FactsBuilder.cs`
+- Test: `analyzers/dotnet/Keel.Analyzer.Tests/TypeExtractorTests.cs`
 - Modify: the fixture facts used by TS tests, if any are stored as JSON. Leave at least one fixture without `language` to cover the default.
 
 **Interfaces:**
 - Produces: the facts JSON has a top-level `"language": "csharp"`, placed after `schemaVersion`.
 
 - [ ] **Step 1: Write the failing test.** The facts built for the fixture solution have `Language == "csharp"`, and the serialized JSON contains `"language": "csharp"`.
-- [ ] **Step 2: Run it to see it fail.** Run `dotnet test analyzers/dotnet/SlicePlanner.Analyzer.Tests`. Expected: a compile error or FAIL.
+- [ ] **Step 2: Run it to see it fail.** Run `dotnet test analyzers/dotnet/Keel.Analyzer.Tests`. Expected: a compile error or FAIL.
 - [ ] **Step 3: Implement.** Add `string Language` after `SchemaVersion` in the `FactsDocument` record and set `Language: "csharp"` in `FactsBuilder`.
-- [ ] **Step 4: Run all the tests.** Run `dotnet test analyzers/dotnet/SlicePlanner.Analyzer.Tests && npm test`. Expected: PASS.
+- [ ] **Step 4: Run all the tests.** Run `dotnet test analyzers/dotnet/Keel.Analyzer.Tests && npm test`. Expected: PASS.
 - [ ] **Step 5: Commit.** `feat(analyzer): report "language": "csharp" in facts`

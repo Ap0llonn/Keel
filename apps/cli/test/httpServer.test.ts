@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ArchitectureMap } from '@slice-planner/core';
+import type { ArchitectureMap } from '@keel/core';
 import { AnalysisController } from '../src/server/analysisController.js';
 import { createAppServer } from '../src/server/httpServer.js';
 
@@ -37,7 +37,7 @@ describe('createAppServer', () => {
   });
 
   it('starts an analysis on POST /api/analyze', async () => {
-    const res = await fetch(`${base}/api/analyze`, { method: 'POST', headers: { 'x-slice-planner': '1' } });
+    const res = await fetch(`${base}/api/analyze`, { method: 'POST', headers: { 'x-keel': '1' } });
     expect(res.status).toBe(202);
     await new Promise((r) => setTimeout(r, 20));
     expect(runs).toBe(1);
@@ -70,13 +70,13 @@ describe('createAppServer', () => {
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: expect.stringMatching(/analysis/) });
     const { mkdir } = await import('node:fs/promises');
-    await mkdir(join(staticDir, '.planner'), { recursive: true });
-    await writeFile(join(staticDir, '.planner', 'conventions.json'), '{nope');
+    await mkdir(join(staticDir, '.keel'), { recursive: true });
+    await writeFile(join(staticDir, '.keel', 'conventions.json'), '{nope');
     const broken = await fetch(`${base}/api/conventions`);
     expect(broken.status).toBe(500);
     expect((await broken.json()).error).toMatch(/conventions\.json is not valid JSON/);
     const conventions = { schemaVersion: 1, generatedAt: '', solutionPath: 'A.sln', layers: [], components: [], sliceTemplate: null };
-    await writeFile(join(staticDir, '.planner', 'conventions.json'), JSON.stringify(conventions));
+    await writeFile(join(staticDir, '.keel', 'conventions.json'), JSON.stringify(conventions));
     const ok = await fetch(`${base}/api/conventions`);
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual(conventions);
@@ -127,7 +127,7 @@ describe('createAppServer request guards', () => {
   it('only starts an analysis when the app header is present', async () => {
     const before = runs;
     expect((await fetch(`${base}/api/analyze`, { method: 'POST' })).status).toBe(403);
-    expect((await fetch(`${base}/api/analyze`, { method: 'POST', headers: { 'x-slice-planner': '1' } })).status).toBe(202);
+    expect((await fetch(`${base}/api/analyze`, { method: 'POST', headers: { 'x-keel': '1' } })).status).toBe(202);
     await new Promise((r) => setTimeout(r, 20));
     expect(runs).toBe(before + 1);
   });

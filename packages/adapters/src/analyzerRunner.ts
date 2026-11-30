@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseFacts, type FactsDocument } from '@slice-planner/core';
+import { parseFacts, type FactsDocument } from '@keel/core';
 
 export class DotnetNotFoundError extends Error {
   constructor(detail?: string) {
@@ -34,7 +34,7 @@ export interface RunAnalyzerOptions {
 
 /** Monorepo-relative default; same depth from src/ and dist/. */
 const defaultAnalyzerProject = fileURLToPath(
-  new URL('../../../analyzers/dotnet/SlicePlanner.Analyzer', import.meta.url),
+  new URL('../../../analyzers/dotnet/Keel.Analyzer', import.meta.url),
 );
 
 interface ExecResult { code: number; stdout: string; stderr: string; spawnError?: NodeJS.ErrnoException; timedOut?: boolean }
@@ -66,7 +66,7 @@ export async function runDotnetAnalyzer(o: RunAnalyzerOptions): Promise<FactsDoc
   if (probe.spawnError) throw new DotnetNotFoundError();
   if (probe.code !== 0) throw new DotnetNotFoundError(tail(probe));
 
-  const dir = await mkdtemp(join(tmpdir(), 'slice-planner-'));
+  const dir = await mkdtemp(join(tmpdir(), 'keel-'));
   const out = join(dir, 'facts.json');
   try {
     const run = await exec(dotnet, [

@@ -1,7 +1,7 @@
 import {
   canonicalTypeId, sliceSlug,
   type ActivityEntry, type ArchitectureMap, type Conventions, type PlanStatus, type EditContext, type Plan, type PlanningNode,
-} from '@slice-planner/core';
+} from '@keel/core';
 import { displayName } from './names';
 import type { PlanEntry } from './planSession';
 

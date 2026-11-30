@@ -1,4 +1,4 @@
-import { mergeStatusChanges, sliceSlug, type Plan, type StoredPlan } from '@slice-planner/core';
+import { mergeStatusChanges, sliceSlug, type Plan, type StoredPlan } from '@keel/core';
 
 export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 /** Why a save was refused: the file holds another version (`changed`) or exists but cannot be read (`invalid`). */

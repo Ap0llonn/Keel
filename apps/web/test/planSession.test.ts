@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Plan, PlanComponent, StoredPlan } from '@slice-planner/core';
+import type { Plan, PlanComponent, StoredPlan } from '@keel/core';
 import {
   createPollGuard, deleteTargets, hasUnsavedWork, isForced, pendingFlushes, planReducer, renameClash, resavesAfterConflict, type PlanEntry,
 } from '../lib/planSession';

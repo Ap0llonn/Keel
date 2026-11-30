@@ -6,7 +6,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 // The SDK accepts Zod 3.25+ or 4; this is the same Zod 4 that core uses.
 import { z } from 'zod';
-import { PLAN_STATUSES } from '@slice-planner/core';
+import { migrateLegacyFolder } from '@keel/adapters';
+import { PLAN_STATUSES } from '@keel/core';
 import { getBriefTool, getPlanTool, listPlansTool, updateStatusTool, type ToolReply } from './tools.js';
 
 /** apps/cli/package.json, resolved from apps/cli/{src,dist}/mcp/server.* */
@@ -17,7 +18,7 @@ const slug = z.string().describe('Plan slug, as listed by list_plans (e.g. "orde
 
 /** The MCP server for one repo: four tools and the implement_plan prompt; everything is read fresh per call. */
 export function createMcpServer(repoRoot: string): McpServer {
-  const server = new McpServer({ name: 'slice-planner', version });
+  const server = new McpServer({ name: 'keel', version });
 
   server.registerTool('list_plans', {
     description: 'List the slice plans saved in this repo with their status counts, plus plan files that cannot be read.',
@@ -57,12 +58,13 @@ export function createMcpServer(repoRoot: string): McpServer {
 }
 
 /**
- * The nearest folder, `start` itself or a parent, that holds a `.planner/` folder, or null.
- * `.planner/` is gitignored, so a git worktree nested in the repo has none of its own.
+ * The nearest folder, `start` itself or a parent, that holds a `.keel/` folder, or null.
+ * `.keel/` is gitignored, so a git worktree nested in the repo has none of its own.
  */
 export async function findPlannerRoot(start: string): Promise<string | null> {
   for (let dir = resolve(start); ; dir = dirname(dir)) {
-    if ((await stat(join(dir, '.planner')).catch(() => null))?.isDirectory()) return dir;
+    await migrateLegacyFolder(dir);
+    if ((await stat(join(dir, '.keel')).catch(() => null))?.isDirectory()) return dir;
     if (dirname(dir) === dir) return null;
   }
 }
@@ -71,7 +73,7 @@ export async function findPlannerRoot(start: string): Promise<string | null> {
 export async function runMcp(start: string): Promise<void> {
   const repoRoot = await findPlannerRoot(start);
   if (repoRoot === null) {
-    throw new Error(`No .planner/ folder in ${start} or any parent folder. Run \`slice-planner analyze\` there first.`);
+    throw new Error(`No .keel/ folder in ${start} or any parent folder. Run \`keel analyze\` there first.`);
   }
   const server = createMcpServer(repoRoot);
   const transport = new StdioServerTransport();

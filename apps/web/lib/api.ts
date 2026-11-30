@@ -1,4 +1,4 @@
-import type { Conventions, MapState } from '@slice-planner/core';
+import type { Conventions, MapState } from '@keel/core';
 
 export async function fetchMap(): Promise<MapState> {
   const res = await fetch('/api/map', { cache: 'no-store' });
@@ -8,7 +8,7 @@ export async function fetchMap(): Promise<MapState> {
 
 export async function requestAnalyze(): Promise<MapState> {
   // The server only accepts analyses carrying this header (blocks other web pages).
-  const res = await fetch('/api/analyze', { method: 'POST', headers: { 'x-slice-planner': '1' } });
+  const res = await fetch('/api/analyze', { method: 'POST', headers: { 'x-keel': '1' } });
   if (!res.ok) throw new Error(`Server answered ${res.status}`);
   return (await res.json()) as MapState;
 }
@@ -28,7 +28,7 @@ export async function fetchConventions(): Promise<Conventions | null> {
 export async function setColumn(typeId: string, column: 'entry' | 'logic' | 'data' | null): Promise<MapState> {
   const res = await fetch('/api/columns', {
     method: 'PUT',
-    headers: { 'x-slice-planner': '1', 'content-type': 'application/json' },
+    headers: { 'x-keel': '1', 'content-type': 'application/json' },
     body: JSON.stringify({ typeId, column }),
   });
   if (!res.ok) {

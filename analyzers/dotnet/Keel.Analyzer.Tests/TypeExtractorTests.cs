@@ -1,4 +1,4 @@
-namespace SlicePlanner.Analyzer.Tests;
+namespace Keel.Analyzer.Tests;
 
 [Collection("CleanApi")]
 public class TypeExtractorTests(CleanApiFixture f)

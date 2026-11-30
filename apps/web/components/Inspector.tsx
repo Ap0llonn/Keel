@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
   planMethodOnExisting, removeComponent, removeMethod, setStatus, sliceSlug, updateMethod,
   type ArchitectureMap, type Column, type MapState, type Plan, type PlanningMap, type PlanningNode,
-} from '@slice-planner/core';
+} from '@keel/core';
 import { setColumn } from '../lib/api';
 import { displayName } from '../lib/names';
 import { activityFor, plannedOnExisting } from '../lib/planning';
@@ -104,7 +104,7 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
       </div>
       {override.kind === 'name' && (
         <p className="hint">
-          Set by the name key "{override.key}" in .planner/conventions.json; edit that file to change it for every type of that name.
+          Set by the name key "{override.key}" in .keel/conventions.json; edit that file to change it for every type of that name.
         </p>
       )}
       <ErrorText message={columnError} />

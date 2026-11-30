@@ -3,7 +3,7 @@ dist/
 bin/
 obj/
 .superpowers/
-fixtures/**/.planner/
+fixtures/**/.keel/
 *.tsbuildinfo
 .next/
 apps/web/out/

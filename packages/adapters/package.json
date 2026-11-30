@@ -1,5 +1,5 @@
 {
-  "name": "@slice-planner/adapters",
+  "name": "@keel/adapters",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
@@ -9,6 +9,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@slice-planner/core": "0.1.0"
+    "@keel/core": "0.1.0"
   }
 }

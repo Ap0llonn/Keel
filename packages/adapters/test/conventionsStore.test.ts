@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Conventions } from '@slice-planner/core';
+import type { Conventions } from '@keel/core';
 import { readConventions, writeConventions } from '../src/index.js';
 
 const sample: Conventions = {
@@ -12,10 +12,10 @@ const sample: Conventions = {
 };
 
 describe('conventionsStore', () => {
-  it('round-trips through .planner/conventions.json', async () => {
+  it('round-trips through .keel/conventions.json', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'sp-'));
     const path = await writeConventions(dir, sample);
-    expect(path).toBe(join(dir, '.planner', 'conventions.json'));
+    expect(path).toBe(join(dir, '.keel', 'conventions.json'));
     expect(await readConventions(dir)).toEqual(sample);
     expect((await readFile(path, 'utf8')).endsWith('}\n')).toBe(true);
   });
@@ -24,7 +24,7 @@ describe('conventionsStore', () => {
     const dir = await mkdtemp(join(tmpdir(), 'sp-'));
     await writeConventions(dir, sample);
     await writeConventions(dir, sample);
-    expect((await readdir(join(dir, '.planner'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    expect((await readdir(join(dir, '.keel'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
   it('returns null when nothing was written', async () => {
@@ -37,16 +37,16 @@ describe('conventionsStore validation', () => {
   it('names the file when it is not valid JSON', async () => {
     const { mkdir, writeFile } = await import('node:fs/promises');
     const dir = await mkdtemp(join(tmpdir(), 'sp-'));
-    await mkdir(join(dir, '.planner'));
-    await writeFile(join(dir, '.planner', 'conventions.json'), '{ "components": [ , ] }');
+    await mkdir(join(dir, '.keel'));
+    await writeFile(join(dir, '.keel', 'conventions.json'), '{ "components": [ , ] }');
     await expect(readConventions(dir)).rejects.toThrow(/conventions\.json is not valid JSON/);
   });
 
   it('names the file when its shape is wrong', async () => {
     const { mkdir, writeFile } = await import('node:fs/promises');
     const dir = await mkdtemp(join(tmpdir(), 'sp-'));
-    await mkdir(join(dir, '.planner'));
-    await writeFile(join(dir, '.planner', 'conventions.json'), '{}');
+    await mkdir(join(dir, '.keel'));
+    await writeFile(join(dir, '.keel', 'conventions.json'), '{}');
     await expect(readConventions(dir)).rejects.toThrow(/conventions\.json: components/);
   });
 });

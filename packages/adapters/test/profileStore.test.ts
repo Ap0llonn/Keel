@@ -13,8 +13,8 @@ async function put(dir: string, rel: string, text: string) {
 }
 
 describe('profileStore', () => {
-  it('builds the path under .planner/profiles', () => {
-    expect(profilePath('/r', 'csharp')).toBe(join('/r', '.planner', 'profiles', 'csharp.json'));
+  it('builds the path under .keel/profiles', () => {
+    expect(profilePath('/r', 'csharp')).toBe(join('/r', '.keel', 'profiles', 'csharp.json'));
   });
 
   it('returns no layers when the file is missing', async () => {
@@ -24,16 +24,16 @@ describe('profileStore', () => {
   it('returns the parsed file as a repo-relative layer', async () => {
     const dir = await tmp();
     const json = { templates: { file: '{Name}.cs.txt' } };
-    await put(dir, '.planner/profiles/csharp.json', JSON.stringify(json));
-    expect(await readProfileLayers(dir, 'csharp')).toEqual([{ path: '.planner/profiles/csharp.json', json }]);
+    await put(dir, '.keel/profiles/csharp.json', JSON.stringify(json));
+    expect(await readProfileLayers(dir, 'csharp')).toEqual([{ path: '.keel/profiles/csharp.json', json }]);
   });
 
   it('reports invalid JSON as a layer error naming the file', async () => {
     const dir = await tmp();
-    await put(dir, '.planner/profiles/csharp.json', '{nope');
+    await put(dir, '.keel/profiles/csharp.json', '{nope');
     const layers = await readProfileLayers(dir, 'csharp');
     expect(layers).toHaveLength(1);
-    expect(layers[0]).toMatchObject({ path: '.planner/profiles/csharp.json' });
+    expect(layers[0]).toMatchObject({ path: '.keel/profiles/csharp.json' });
     expect((layers[0] as { error: string }).error).toContain('not valid JSON');
   });
 
@@ -41,7 +41,7 @@ describe('profileStore', () => {
     const dir = await tmp();
     await put(dir, 'x.json', '{"templates":{}}');
     const layers = await readProfileLayers(dir, '../x');
-    expect(layers).toEqual([{ path: '.planner/profiles/../x.json', error: 'invalid language id "../x"' }]);
+    expect(layers).toEqual([{ path: '.keel/profiles/../x.json', error: 'invalid language id "../x"' }]);
     expect(layers[0]).not.toHaveProperty('json');
   });
 });

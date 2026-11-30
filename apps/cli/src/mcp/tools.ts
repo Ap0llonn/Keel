@@ -1,10 +1,10 @@
 import {
   buildBrief, planDetails, profileOf, resolveStatusTarget, setStatus, sliceSlug, statusCounts, targetFiles,
   type Conventions, type PlanStatus, type StoredPlan,
-} from '@slice-planner/core';
+} from '@keel/core';
 import {
   conventionsPath, existingFiles, listPlans, readConventions, readMap, readPlan, updatePlan,
-} from '@slice-planner/adapters';
+} from '@keel/adapters';
 
 /** A tool reply: one text item; `isError` marks a message the agent should act on. */
 export interface ToolReply {
@@ -39,7 +39,7 @@ async function loadConventions(repoRoot: string): Promise<Conventions> {
   if (!conventions) {
     throw new ToolError(
       `${conventionsPath(repoRoot)} is missing, so the repo's conventions are unknown. ` +
-      'Ask the user to run `slice-planner analyze` in this repository, then try again.',
+      'Ask the user to run `keel analyze` in this repository, then try again.',
     );
   }
   return conventions;

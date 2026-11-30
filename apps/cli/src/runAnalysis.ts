@@ -1,8 +1,8 @@
-import { buildArchitectureMap, type ArchitectureMap } from '@slice-planner/core';
-import { readConventions, readFacts, writeFacts, writeMap } from '@slice-planner/adapters';
+import { buildArchitectureMap, type ArchitectureMap } from '@keel/core';
+import { readConventions, readFacts, writeFacts, writeMap } from '@keel/adapters';
 import { analyze } from './analyzeCommand.js';
 
-/** Full pipeline used by the web app: analyze → conventions → architecture map → .planner/map.json. */
+/** Full pipeline used by the web app: analyze → conventions → architecture map → .keel/map.json. */
 export async function runAnalysis(repoRoot: string, opts: { solution?: string }): Promise<ArchitectureMap> {
   const result = await analyze(repoRoot, opts);
   await writeFacts(repoRoot, result.facts);

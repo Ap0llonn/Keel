@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArchitectureMap, MapNode, PlanningMap, PlanningNode } from '@slice-planner/core';
+import type { ArchitectureMap, MapNode, PlanningMap, PlanningNode } from '@keel/core';
 import { columnStackIndex, edgeHandles, GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {

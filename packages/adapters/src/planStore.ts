@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parsePlan, serializePlan, sliceSlug, type Plan, type StoredPlan } from '@slice-planner/core';
+import { parsePlan, serializePlan, sliceSlug, type Plan, type StoredPlan } from '@keel/core';
 
-export const plansDir = (repoRoot: string) => join(repoRoot, '.planner', 'plans');
+export const plansDir = (repoRoot: string) => join(repoRoot, '.keel', 'plans');
 const SLUG = /^[a-z0-9-]+$/;
 const hashOf = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
 
@@ -69,7 +69,7 @@ export async function updatePlan(
   }
 }
 
-/** Every `.planner/plans/*.json`; files that fail to parse or are misnamed are reported, never thrown. */
+/** Every `.keel/plans/*.json`; files that fail to parse or are misnamed are reported, never thrown. */
 export async function listPlans(repoRoot: string) {
   const plans: StoredPlan[] = [];
   const errors: { file: string; message: string }[] = [];

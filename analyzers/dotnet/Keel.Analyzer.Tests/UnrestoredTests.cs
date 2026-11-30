@@ -1,4 +1,4 @@
-namespace SlicePlanner.Analyzer.Tests;
+namespace Keel.Analyzer.Tests;
 
 /// <summary>A fresh clone has no obj/ folders: framework types do not resolve.</summary>
 public class UnrestoredTests
@@ -17,7 +17,7 @@ public class UnrestoredTests
         foreach (var d in Directory.GetDirectories(from))
         {
             var name = Path.GetFileName(d);
-            if (name is "bin" or "obj" or ".planner") continue;
+            if (name is "bin" or "obj" or ".keel") continue;
             Copy(d, Path.Combine(to, name));
         }
     }
@@ -26,7 +26,7 @@ public class UnrestoredTests
     public async Task Registrations_FoundWithoutRestore()
     {
         var facts = await AnalyzeUnrestoredCopy();
-        Assert.Equal(4, facts.Registrations.Count);
+        Assert.Equal(6, facts.Registrations.Count);
         Assert.Contains(facts.Registrations, r =>
             r.Service == "CleanApi.Application.Supervisors.IUserSupervisor" && r.Lifetime == "Scoped");
     }

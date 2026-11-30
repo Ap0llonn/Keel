@@ -1,4 +1,4 @@
-namespace SlicePlanner.Analyzer;
+namespace Keel.Analyzer;
 
 // Mirrors packages/core/src/facts/schema.ts field-for-field (serialized camelCase).
 // String-typed enums carry the exact TypeScript literal values.

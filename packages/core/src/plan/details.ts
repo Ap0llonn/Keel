@@ -58,7 +58,7 @@ export function planDetails(
   const warnings: string[] = [];
   const nodes = new Map((map?.nodes ?? []).map((n) => [n.id, n]));
   if (map === null && plan.components.some((c) => c.origin === 'existing')) {
-    warnings.push('No architecture map is available, so existing components cannot be checked; run `slice-planner analyze` first.');
+    warnings.push('No architecture map is available, so existing components cannot be checked; run `keel analyze` first.');
   }
   const names = new Map<string, string>();
 

@@ -1,8 +1,9 @@
-import { readConventions, readProfileLayers } from '@slice-planner/adapters';
-import { builtinProfile, resolveProfile } from '@slice-planner/core';
+import { migrateLegacyFolder, readConventions, readProfileLayers } from '@keel/adapters';
+import { builtinProfile, resolveProfile } from '@keel/core';
 
-/** Shows the profile a language resolves to (built-in plus the repo's `.planner/profiles/<language>.json`). */
+/** Shows the profile a language resolves to (built-in plus the repo's `.keel/profiles/<language>.json`). */
 export async function profileShow(repoRoot: string, language?: string): Promise<{ text: string; ok: boolean }> {
+  await migrateLegacyFolder(repoRoot);
   const lang = language ?? (await readConventions(repoRoot))?.language ?? 'csharp';
   const resolved = resolveProfile(lang, await readProfileLayers(repoRoot, lang));
   if (!resolved.value) return { ok: false, text: resolved.warnings.join('\n') };

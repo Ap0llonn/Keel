@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CSHARP_PROFILE } from '@slice-planner/core';
+import { CSHARP_PROFILE } from '@keel/core';
 import { profileShow } from '../src/profileCommand.js';
 
 const tmp = () => mkdtemp(join(tmpdir(), 'sp-prof-'));
@@ -24,15 +24,15 @@ describe('profileShow', () => {
 
   it('lists the repo file after built-in', async () => {
     const dir = await tmp();
-    await put(dir, '.planner/profiles/csharp.json', JSON.stringify({ templates: { file: '{Name}.cs.txt' } }));
+    await put(dir, '.keel/profiles/csharp.json', JSON.stringify({ templates: { file: '{Name}.cs.txt' } }));
     const r = await profileShow(dir);
     expect(r.ok).toBe(true);
-    expect(r.text.trimEnd().split('\n').at(-1)).toBe('Sources: built-in, .planner/profiles/csharp.json');
+    expect(r.text.trimEnd().split('\n').at(-1)).toBe('Sources: built-in, .keel/profiles/csharp.json');
   });
 
   it('defaults to the language in conventions.json and fails without a profile for it', async () => {
     const dir = await tmp();
-    await put(dir, '.planner/conventions.json', conventions('kotlin'));
+    await put(dir, '.keel/conventions.json', conventions('kotlin'));
     const r = await profileShow(dir);
     expect(r.ok).toBe(false);
     expect(r.text).toContain('No profile for "kotlin"');

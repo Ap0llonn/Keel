@@ -1,6 +1,6 @@
-# Slice Planner — Language Profiles — Design
+# Keel — Language Profiles — Design
 
-*Date: 2026-11-29. Status: approved. Extends `2026-11-29-slice-planner-design.md` (non-goal "core must allow adding other languages later") and `2026-11-29-m3-slice-planning-design.md` (preset fallbacks, target derivation).*
+*Date: 2026-11-29. Status: approved. Extends `2026-11-29-keel-design.md` (non-goal "core must allow adding other languages later") and `2026-11-29-m3-slice-planning-design.md` (preset fallbacks, target derivation).*
 
 ## Intent
 
@@ -11,18 +11,18 @@ Why: the user wants conventions to be configurable rather than hard-coded. Users
 ## Goals
 
 1. Core ships a built-in `csharp` profile. With no override files, every output (conventions, plan presets, target names and files) is **byte-for-byte what it is today** on the existing test fixtures.
-2. Profile override files are loaded from one place: `.planner/profiles/<language>.json`, the repo's own, committed with it. There is no personal or home-directory layer.
+2. Profile override files are loaded from one place: `.keel/profiles/<language>.json`, the repo's own, committed with it. There is no personal or home-directory layer.
 3. Override files are **partial** and deep-merged over the lower layers. A file for a language with no built-in profile (e.g. `kotlin.json`) adds that language, but it must then be complete.
-4. Priority, lowest to highest: **built-in < repo < learned from the code < manual edits in `.planner/conventions.json`** (entries with `source: 'user-edited'` or `'ai-labeled'`, as today).
+4. Priority, lowest to highest: **built-in < repo < learned from the code < manual edits in `.keel/conventions.json`** (entries with `source: 'user-edited'` or `'ai-labeled'`, as today).
 5. Core validates every file with Zod. An invalid file (bad JSON, unknown field, wrong type) shows a **header warning** naming the file and the problem, and is skipped. The other layers still apply.
 6. The analyzer reports the language in the facts (`"language": "csharp"`), so detection never guesses from file extensions.
-7. `slice-planner profile show [--language <id>]` prints the resolved profile and which files contributed to it, so users have a starting point to copy and edit.
+7. `keel profile show [--language <id>]` prints the resolved profile and which files contributed to it, so users have a starting point to copy and edit.
 
 **Non-goals:** a second analyzer or language; profile inheritance (`"extends"`); editing profiles in the web UI; per-kind templates in a profile (per-kind naming stays in `conventions.json`); localizing the CRUD verb lists or English pluralization; watching profile files for live reload.
 
 **Anti-goals:**
 - A personal or machine-specific setting changing the repo's conventions.
-- Running code from a profile. Profiles are data only: a cloned repo must never be able to execute anything through its `.planner/profiles/`.
+- Running code from a profile. Profiles are data only: a cloned repo must never be able to execute anything through its `.keel/profiles/`.
 - Any change in today's C# output when no override files exist.
 - An invalid profile that silently does nothing, or that blocks the map.
 
@@ -39,11 +39,11 @@ Why: the user wants conventions to be configurable rather than hard-coded. Users
 
 | | Approach | Trade-off |
 |---|---|---|
-| **A** | **Built-in `csharp.json` in core; partial override files in the repo's `.planner/profiles/`, deep-merged; the resolved profile is stored in `conventions.json`.** | Teams edit or add profiles without rebuilding; profiles are plain, committed project data. Costs a merge/validation step and one more place to look when debugging (eased by `profile show`). |
+| **A** | **Built-in `csharp.json` in core; partial override files in the repo's `.keel/profiles/`, deep-merged; the resolved profile is stored in `conventions.json`.** | Teams edit or add profiles without rebuilding; profiles are plain, committed project data. Costs a merge/validation step and one more place to look when debugging (eased by `profile show`). |
 | B | Everything in each repo's `conventions.json`, no profile files | Simplest, but repeated in every repo and no file to copy between repos or to add a language. |
 | C | Profiles as JS plugins | Most powerful, but runs code from cloned repos, and it isn't JSON. |
 
-The user picked A, then removed its personal `~/.slice-planner/profiles/` layer: the config must be project config only.
+The user picked A, then removed its personal `~/.keel/profiles/` layer: the config must be project config only.
 
 ## Design
 
@@ -102,9 +102,9 @@ Field meanings:
 - `layers` = `[{ path, json }]` (today at most one: the repo file), passed in by the adapter. A list keeps the merge general without adding sources now.
 - Start from the built-in profile for `language`, or from nothing if there is none. Validate each layer against `ProfileOverrideSchema` and merge it if valid; an invalid layer adds a warning (`<path>: <zod issue path>: <message>`) and is skipped.
 - At the end, the merged result is validated against `ProfileSchema`. If it is still incomplete (a new language whose file leaves out a field), the warning lists the missing fields and `profile` is `null`.
-- `sources` lists the repo-relative files that contributed (e.g. `.planner/profiles/csharp.json`), for `profile show` and for the header.
+- `sources` lists the repo-relative files that contributed (e.g. `.keel/profiles/csharp.json`), for `profile show` and for the header.
 
-**No usable profile** (an unknown language and no complete file): the map still builds. Inference runs with the built-in C# profile, so core functions always receive a complete profile and never branch on `null`. The header warns, e.g. `No profile for "kotlin": add .planner/profiles/kotlin.json (see slice-planner profile show --language csharp for the format)`. The **New slice** button is disabled with that same reason. *(Claude's call: planning in a language the tool can't name would produce wrong code names, so it is refused rather than guessed.)*
+**No usable profile** (an unknown language and no complete file): the map still builds. Inference runs with the built-in C# profile, so core functions always receive a complete profile and never branch on `null`. The header warns, e.g. `No profile for "kotlin": add .keel/profiles/kotlin.json (see keel profile show --language csharp for the format)`. The **New slice** button is disabled with that same reason. *(Claude's call: planning in a language the tool can't name would produce wrong code names, so it is refused rather than guessed.)*
 
 ### Where the profile is used
 
@@ -155,7 +155,7 @@ The profile only fills in what the code doesn't show.
 
 ### Adapters (`packages/adapters/src/profileStore.ts`)
 
-- `readProfileLayers(repoRoot, language) → layers`. It reads `<repo>/.planner/profiles/<language>.json` only.
+- `readProfileLayers(repoRoot, language) → layers`. It reads `<repo>/.keel/profiles/<language>.json` only.
   - A missing file is skipped silently.
   - Unreadable or invalid JSON becomes a layer carrying a parse error, which `resolveProfile` turns into a warning. The adapter never throws for a bad profile.
 - `language` is validated as `^[a-z0-9-]+$` before it is used in a path.
@@ -164,7 +164,7 @@ The profile only fills in what the code doesn't show.
 
 - `analyze`: read facts, then `readProfileLayers(root, facts.language)`, `resolveProfile`, `inferConventions(facts, profile, now)` and merge as today. `buildArchitectureMap(facts, conventions)` reads the profile from `conventions`.
 - Profile warnings join `map.diagnostics` (prefixed `Profile:`), so the existing header warnings panel shows them with no new UI.
-- `slice-planner profile show [--language <id>]` prints the resolved profile as JSON and then `Sources:` with each file. The language defaults to the one in `conventions.json`, else `csharp`. Exit code 1 if no complete profile results.
+- `keel profile show [--language <id>]` prints the resolved profile as JSON and then `Sources:` with each file. The language defaults to the one in `conventions.json`, else `csharp`. Exit code 1 if no complete profile results.
 - Profile files are read on each analysis. Edits take effect on the next analysis (the existing **Re-analyze** button or `analyze`); no file watching.
 
 ### Web

@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace SlicePlanner.Analyzer;
+namespace Keel.Analyzer;
 
 internal static class Symbols
 {

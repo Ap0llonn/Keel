@@ -4,14 +4,14 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { serializePlan, type Plan } from '@slice-planner/core';
+import { serializePlan, type Plan } from '@keel/core';
 import { PlanConflictError, deletePlan, listPlans, readPlan, savePlan, updatePlan } from '../src/index.js';
 
 const plan = (slice: string, updatedAt = '2026-11-29T00:00:00.000Z'): Plan => ({
   schemaVersion: 1, slice, createdAt: '2026-11-29T00:00:00.000Z', updatedAt, components: [], connections: [], activity: [],
 });
 const repo = () => mkdtemp(join(tmpdir(), 'sp-plan-'));
-const file = (dir: string, slug: string) => join(dir, '.planner', 'plans', `${slug}.json`);
+const file = (dir: string, slug: string) => join(dir, '.keel', 'plans', `${slug}.json`);
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 describe('planStore', () => {
@@ -21,7 +21,7 @@ describe('planStore', () => {
     const bytes = await readFile(file(dir, 'order-item'), 'utf8');
     expect(stored.hash).toBe(sha(bytes));
     expect(JSON.parse(bytes)).toEqual(stored.plan);
-    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual(['order-item.json']);
+    expect(await readdir(join(dir, '.keel', 'plans'))).toEqual(['order-item.json']);
     const listed = await listPlans(dir);
     expect(listed).toEqual({ plans: [stored], errors: [] });
   });
@@ -92,7 +92,7 @@ describe('planStore', () => {
     const dir = await repo();
     const a = await savePlan(dir, plan('Order'), { baseHash: null });
     await savePlan(dir, plan('Invoice'), { baseHash: a.hash, previousSlug: 'order' });
-    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual(['invoice.json']);
+    expect(await readdir(join(dir, '.keel', 'plans'))).toEqual(['invoice.json']);
   });
 
   it('rename onto an existing slug conflicts and keeps both', async () => {
@@ -102,7 +102,7 @@ describe('planStore', () => {
     const err = await savePlan(dir, plan('Invoice'), { baseHash: a.hash, previousSlug: 'order' }).catch((e) => e);
     expect(err).toBeInstanceOf(PlanConflictError);
     expect(err.current).toEqual(b);
-    expect((await readdir(join(dir, '.planner', 'plans'))).sort()).toEqual(['invoice.json', 'order.json']);
+    expect((await readdir(join(dir, '.keel', 'plans'))).sort()).toEqual(['invoice.json', 'order.json']);
   });
 
   it('deletes a plan and tolerates a missing one', async () => {
@@ -110,7 +110,7 @@ describe('planStore', () => {
     await savePlan(dir, plan('Order'), { baseHash: null });
     await deletePlan(dir, 'order');
     await deletePlan(dir, 'order');
-    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual([]);
+    expect(await readdir(join(dir, '.keel', 'plans'))).toEqual([]);
   });
 
   it('rejects unsafe slugs', async () => {
@@ -122,12 +122,12 @@ describe('planStore', () => {
 
   it('rename does not delete an unparseable old file', async () => {
     const dir = await repo();
-    await mkdir(join(dir, '.planner', 'plans'), { recursive: true });
+    await mkdir(join(dir, '.keel', 'plans'), { recursive: true });
     await writeFile(file(dir, 'order'), '{broken');
     const err = await savePlan(dir, plan('Invoice'), { baseHash: 'whatever', previousSlug: 'order' }).catch((e) => e);
     expect(err).toBeInstanceOf(PlanConflictError);
     expect(await readFile(file(dir, 'order'), 'utf8')).toBe('{broken');
-    expect(await readdir(join(dir, '.planner', 'plans'))).toEqual(['order.json']);
+    expect(await readdir(join(dir, '.keel', 'plans'))).toEqual(['order.json']);
   });
 
   it('serializes concurrent saves: exactly one wins', async () => {
@@ -155,7 +155,7 @@ describe('planStore', () => {
   it('does not gitignore plans', async () => {
     const dir = await repo();
     await savePlan(dir, plan('Order'), { baseHash: null });
-    await expect(readFile(join(dir, '.planner', '.gitignore'), 'utf8')).rejects.toThrow();
+    await expect(readFile(join(dir, '.keel', '.gitignore'), 'utf8')).rejects.toThrow();
   });
   describe('updatePlan', () => {
     it('applies fn, saves, and returns the new hash', async () => {

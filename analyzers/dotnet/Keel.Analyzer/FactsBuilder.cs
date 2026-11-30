@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 
-namespace SlicePlanner.Analyzer;
+namespace Keel.Analyzer;
 
 public static partial class FactsBuilder
 {

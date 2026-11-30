@@ -1,4 +1,4 @@
-import type { Conventions } from '@slice-planner/core';
+import type { Conventions } from '@keel/core';
 
 /** Why planning is unavailable for lack of a language profile, or null when it is available. */
 export function planningBlockedReason(conventions: Conventions | null): string | null {

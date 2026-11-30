@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArchitectureMap } from '@slice-planner/core';
+import type { ArchitectureMap } from '@keel/core';
 import { AnalysisController } from '../src/server/analysisController.js';
 
 const map = (solutionPath: string): ArchitectureMap => ({

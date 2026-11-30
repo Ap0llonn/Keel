@@ -8,7 +8,7 @@ import { printSummary } from './printSummary.js';
 import { serve } from './serveCommand.js';
 
 const program = new Command()
-  .name('slice-planner')
+  .name('keel')
   .description('Map a codebase architecture and plan new slices inside it');
 
 program
@@ -21,7 +21,7 @@ program
   .action(async (repoPath: string, opts: { port: string; open: boolean; solution?: string }) => {
     try {
       const { url } = await serve({ repoRoot: repoPath, port: Number(opts.port), open: opts.open, solution: opts.solution });
-      console.log(`Slice Planner running at ${url}`);
+      console.log(`Keel running at ${url}`);
       console.log('Press Ctrl+C to stop.');
     } catch (e) {
       console.error(e instanceof Error ? e.message : String(e));
@@ -31,7 +31,7 @@ program
 
 program
   .command('analyze')
-  .description('Analyze a .NET solution and write .planner/conventions.json (no UI)')
+  .description('Analyze a .NET solution and write .keel/conventions.json (no UI)')
   .argument('[repoPath]', 'repository root', '.')
   .option('--solution <path>', 'solution or project to analyze')
   .option('--json', 'print the conventions JSON instead of a summary')

@@ -1,5 +1,5 @@
 {
-  "name": "slice-planner-monorepo",
+  "name": "keel-monorepo",
   "private": true,
   "type": "module",
   "workspaces": [

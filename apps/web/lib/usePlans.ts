@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PlanEditError, sliceSlug, type Plan } from '@slice-planner/core';
+import { PlanEditError, sliceSlug, type Plan } from '@keel/core';
 import { deletePlanRequest, fetchPlans, savePlanRequest, type PlanFileError } from './plansApi';
 import {
   createPollGuard, deleteTargets, hasUnsavedWork, pendingFlushes, planReducer, renameClash, resavesAfterConflict, saveRequestFor,

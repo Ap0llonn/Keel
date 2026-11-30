@@ -1,18 +1,18 @@
-# Slice Planner — Milestone 2: Local Web App + Architecture Map — Design
+# Keel — Milestone 2: Local Web App + Architecture Map — Design
 
-*Date: 2026-11-29. Status: approved. Extends `2026-11-29-slice-planner-design.md` (§4.2, §5.4 Map, §6 milestone 2).*
+*Date: 2026-11-29. Status: approved. Extends `2026-11-29-keel-design.md` (§4.2, §5.4 Map, §6 milestone 2).*
 
 ## Intent
 
-The command becomes the only entry point: `slice-planner` run in (or pointed at) a repo starts a localhost web app and opens the browser. Everything else happens in the browser. On first launch (no cached map), the app runs the analysis itself and renders the architecture as a diagram.
+The command becomes the only entry point: `keel` run in (or pointed at) a repo starts a localhost web app and opens the browser. Everything else happens in the browser. On first launch (no cached map), the app runs the analysis itself and renders the architecture as a diagram.
 
 ## Goals
 
-1. `slice-planner [repoPath] [--port 4400] [--no-open]` starts a local server and opens the browser. `slice-planner analyze` stays as a headless command.
+1. `keel [repoPath] [--port 4400] [--no-open]` starts a local server and opens the browser. `keel analyze` stays as a headless command.
 2. Core builds an **architecture map** from facts: nodes (types), edges (type uses type), lanes (layers), rows (slices + "Other").
 3. The UI renders the map as a diagram; clicking a node opens an inspector (methods, properties, file, dependencies).
 4. Header: solution name, **Re-analyze** button, warnings (e.g. "run dotnet restore").
-5. First launch shows "Analyzing…", then the diagram. The map is cached in `.planner/map.json` so later launches open instantly.
+5. First launch shows "Analyzing…", then the diagram. The map is cached in `.keel/map.json` so later launches open instantly.
 
 **Non-goals:** planning canvas, generator, MCP, file watching (later milestones). Multi-repo or remote access.
 
@@ -46,8 +46,8 @@ ArchitectureMap {
 - `node:http`, no framework. Binds `127.0.0.1` only.
 - `GET /api/map` → `{ status: 'ready', map }` | `{ status: 'analyzing' }` | `{ status: 'error', message }` | `{ status: 'empty' }`.
 - `POST /api/analyze` → starts analysis (idempotent while one is running), returns `{ status: 'analyzing' }`.
-- On start: if `.planner/map.json` exists, load it; else kick off analysis.
-- Analysis = existing `analyze()` + `buildArchitectureMap` + write `.planner/map.json`.
+- On start: if `.keel/map.json` exists, load it; else kick off analysis.
+- Analysis = existing `analyze()` + `buildArchitectureMap` + write `.keel/map.json`.
 - Everything else → static files from the built UI (`apps/web/out`), `index.html` fallback.
 
 ### UI (`apps/web`, Next.js App Router, `output: 'export'`)

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parsePlan, serializePlan } from '@slice-planner/core';
+import { parsePlan, serializePlan } from '@keel/core';
 import { createMcpServer, findPlannerRoot, runMcp } from '../src/mcp/server.js';
 import { makeRepo } from './mcpFixture.js';
 
@@ -28,7 +28,7 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return { text: r.content[0]!.text, isError: r.isError === true };
 }
 
-describe('slice-planner MCP server', () => {
+describe('keel MCP server', () => {
   let client: Client | null = null;
   afterEach(async () => {
     await client?.close();
@@ -45,7 +45,7 @@ describe('slice-planner MCP server', () => {
 
   it('list_plans returns slugs with counts, and invalid files under errors', async () => {
     const { root } = await makeRepo();
-    await writeFile(join(root, '.planner', 'plans', 'broken.json'), '{ nope');
+    await writeFile(join(root, '.keel', 'plans', 'broken.json'), '{ nope');
     client = await connect(root);
     const r = await call(client, 'list_plans');
     expect(r.isError).toBe(false);
@@ -100,7 +100,7 @@ describe('slice-planner MCP server', () => {
       slug: 'order', component: 'OrderSupervisor', method: 'GetAsync', status: 'implemented', note: 'done compiling',
     });
     expect(r.isError).toBe(false);
-    const saved = parsePlan(JSON.parse(await readFile(join(root, '.planner', 'plans', 'order.json'), 'utf8')));
+    const saved = parsePlan(JSON.parse(await readFile(join(root, '.keel', 'plans', 'order.json'), 'utf8')));
     const sup = saved.components.find((c) => c.name === 'OrderSupervisor')!;
     const get = sup.methods.find((m) => m.name === 'GetAsync')!;
     expect(get.status).toBe('implemented');
@@ -138,13 +138,13 @@ describe('slice-planner MCP server', () => {
     const sup = plan.components.find((c) => c.name === 'OrderSupervisor')!;
     const dup = { ...sup.methods[0]!, id: 'mdup' };
     const ambiguous = { ...plan, components: plan.components.map((c) => (c.id === sup.id ? { ...c, methods: [...c.methods, dup] } : c)) };
-    await writeFile(join(root, '.planner', 'plans', 'order.json'), serializePlan(ambiguous));
+    await writeFile(join(root, '.keel', 'plans', 'order.json'), serializePlan(ambiguous));
     const r = await call(client, 'update_status', { slug: 'order', component: 'OrderSupervisor', method: dup.name, status: 'in_progress' });
     expect(r.isError).toBe(true);
     expect(r.text).toContain('mdup');
     expect(r.text).toContain(sup.methods[0]!.id);
 
-    await writeFile(join(root, '.planner', 'plans', 'order.json'), '{ nope');
+    await writeFile(join(root, '.keel', 'plans', 'order.json'), '{ nope');
     const invalid = await call(client, 'get_plan', { slug: 'order' });
     expect(invalid.isError).toBe(true);
     expect(invalid.text).toMatch(/^The plan file order\.json is invalid/);
@@ -159,7 +159,7 @@ describe('slice-planner MCP server', () => {
     ] as const) {
       const r = await call(client, tool, args);
       expect(r.isError).toBe(true);
-      expect(r.text).toContain('slice-planner analyze');
+      expect(r.text).toContain('keel analyze');
     }
   });
 
@@ -172,7 +172,7 @@ describe('slice-planner MCP server', () => {
     expect(JSON.parse(ok.text)).toMatchObject({ componentId: sup.id, methodId: sup.methods[0]!.id, status: 'implemented' });
     const named = await call(client, 'update_status', { slug: 'order', component: 'OrderSupervisor', status: 'in_progress' });
     expect(named.isError).toBe(true);
-    expect(named.text).toContain('slice-planner analyze');
+    expect(named.text).toContain('keel analyze');
   });
 
   it('still answers without a map, with a warning', async () => {
@@ -194,13 +194,13 @@ describe('slice-planner MCP server', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('refuses to start on a folder without .planner/', async () => {
+  it('refuses to start on a folder without .keel/', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'sp-empty-'));
     await expect(runMcp(dir)).rejects.toThrow(dir);
     await rm(dir, { recursive: true });
   });
 
-  it('finds .planner/ in the folder itself or the nearest parent (e.g. a worktree inside the repo)', async () => {
+  it('finds .keel/ in the folder itself or the nearest parent (e.g. a worktree inside the repo)', async () => {
     const { root } = await makeRepo();
     const nested = join(root, '.claude', 'worktrees', 'wt');
     await mkdir(nested, { recursive: true });
@@ -209,6 +209,17 @@ describe('slice-planner MCP server', () => {
     const empty = await mkdtemp(join(tmpdir(), 'sp-empty-'));
     expect(await findPlannerRoot(empty)).toBeNull();
     await rm(empty, { recursive: true });
+  });
+
+  it('finds a repo still using .planner/ from before the rename and moves it to .keel/', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sp-legacy-'));
+    await mkdir(join(root, '.planner', 'plans'), { recursive: true });
+    const nested = join(root, 'src');
+    await mkdir(nested);
+    expect(await findPlannerRoot(nested)).toBe(root);
+    expect(existsSync(join(root, '.keel', 'plans'))).toBe(true);
+    expect(existsSync(join(root, '.planner'))).toBe(false);
+    await rm(root, { recursive: true });
   });
 
   async function runCli(root: string, lines: object[]) {
@@ -239,7 +250,7 @@ describe('slice-planner MCP server', () => {
     expect(replies[2].result.content[0].text).toContain('## Goal');
   });
 
-  it.skipIf(!existsSync(cli))('serves the parent repo when started in a subfolder without .planner/ (built CLI)', async () => {
+  it.skipIf(!existsSync(cli))('serves the parent repo when started in a subfolder without .keel/ (built CLI)', async () => {
     const { root } = await makeRepo();
     const nested = join(root, '.claude', 'worktrees', 'wt');
     await mkdir(nested, { recursive: true });

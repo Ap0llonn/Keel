@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { MapState } from '@slice-planner/core';
+import type { MapState } from '@keel/core';
 import { serve } from '../src/serveCommand.js';
 import { hasDotnet } from './hasDotnet.js';
 
@@ -19,7 +19,7 @@ async function staticDir() {
 
 async function copyRepo() {
   const repo = join(await mkdtemp(join(tmpdir(), 'sp-serve-')), 'CleanApi');
-  await cp(source, repo, { recursive: true, filter: (s) => !['bin', '.planner'].includes(s.split('/').pop()!) });
+  await cp(source, repo, { recursive: true, filter: (s) => !['bin', '.keel'].includes(s.split('/').pop()!) });
   return repo;
 }
 

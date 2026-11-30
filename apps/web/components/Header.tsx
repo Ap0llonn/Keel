@@ -1,7 +1,7 @@
 'use client';
 
-import type { ArchitectureMap, Plan } from '@slice-planner/core';
-import { sliceSlug } from '@slice-planner/core';
+import type { ArchitectureMap, Plan } from '@keel/core';
+import { sliceSlug } from '@keel/core';
 import type { SaveIndicator } from '../lib/planning';
 
 interface Props {
@@ -33,7 +33,7 @@ export function Header({ map, analyzing, onAnalyze, warningCount, warningsOpen, 
   const plans = [...planning.plans].sort((a, b) => a.slice.localeCompare(b.slice));
   return (
     <header className="header">
-      <span className="brand">Slice Planner</span>
+      <span className="brand">Keel</span>
       {map && <span className="solution">{map.solutionPath}</span>}
       {generated && <span className="solution">analyzed {generated}</span>}
       <span className="spacer" />

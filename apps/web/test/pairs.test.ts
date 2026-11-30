@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MapEdge, MapNode } from '@slice-planner/core';
+import type { MapEdge, MapNode } from '@keel/core';
 import { pairInterfaces } from '../lib/pairs';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {

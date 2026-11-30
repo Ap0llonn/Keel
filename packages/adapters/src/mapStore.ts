@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parseArchitectureMap, type ArchitectureMap } from '@slice-planner/core';
+import { parseArchitectureMap, type ArchitectureMap } from '@keel/core';
 
-export const mapPath = (repoRoot: string) => join(repoRoot, '.planner', 'map.json');
+export const mapPath = (repoRoot: string) => join(repoRoot, '.keel', 'map.json');
 
 /** Cached map; null when missing, unreadable or from another schema version (a fresh analysis replaces it). */
 export async function readMap(repoRoot: string): Promise<ArchitectureMap | null> {
@@ -15,7 +15,7 @@ export async function readMap(repoRoot: string): Promise<ArchitectureMap | null>
 
 export async function writeMap(repoRoot: string, map: ArchitectureMap): Promise<string> {
   const path = mapPath(repoRoot);
-  await mkdir(join(repoRoot, '.planner'), { recursive: true });
+  await mkdir(join(repoRoot, '.keel'), { recursive: true });
   await ensurePlannerGitignore(repoRoot, ['map.json']);
   await writeFile(path, `${JSON.stringify(map, null, 2)}\n`, 'utf8');
   return path;
@@ -23,7 +23,7 @@ export async function writeMap(repoRoot: string, map: ArchitectureMap): Promise<
 
 /** Cache files stay out of the user's git history (conventions.json stays tracked). */
 export async function ensurePlannerGitignore(repoRoot: string, entries: string[]): Promise<void> {
-  const path = join(repoRoot, '.planner', '.gitignore');
+  const path = join(repoRoot, '.keel', '.gitignore');
   let current = '';
   try {
     current = await readFile(path, 'utf8');

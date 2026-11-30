@@ -1,4 +1,4 @@
-# Slice Planner — Design
+# Keel — Design
 
 *Working name. Date: 2026-11-29. Status: draft for approval.*
 
@@ -39,7 +39,7 @@ Example: an ASP.NET Core API whose orchestration layer is called `Supervisor`. Y
 
 ## 3. Constraints
 
-- **Delivery for the POC:** local dev tool run from inside a repo — `npx slice-planner`. Starts a local server, opens the UI in the browser, hosts the MCP endpoint. Everything stays on the machine and in the repo.
+- **Delivery for the POC:** local dev tool run from inside a repo — `npx keel`. Starts a local server, opens the UI in the browser, hosts the MCP endpoint. Everything stays on the machine and in the repo.
 - **UI:** Next.js.
 - **Core is pure business logic:** no I/O, no framework imports. All I/O goes through adapters.
 - **First target stack to analyze:** C# / ASP.NET Core Web APIs (controllers and minimal APIs), single-project or multi-project solutions (`.sln` / `.slnx`).
@@ -100,9 +100,9 @@ Rules: `core` depends on nothing. Analyzers talk to core only through the **fact
 4. **Layer order** (core): infer which clusters call which, plus project reference direction → layer ordering. Detect layer violations and cycles as a bonus.
 5. **Slice detection** (core): find existing vertical slices (e.g. `Users`: UsersController → IUserSupervisor/UserSupervisor → IUserRepository/UserRepository + UserDto + User entity) and derive the **slice template**: component kinds, order, interface+implementation pairing, file/folder/namespace/project placement.
 6. **Label** (optional, adapters/llm): send cluster *summaries* (names, signatures, counts — not full files) to an LLM to name each layer's role. Off by default.
-7. **Persist**: write `.planner/conventions.json`. User edits in the UI win over re-analysis.
+7. **Persist**: write `.keel/conventions.json`. User edits in the UI win over re-analysis.
 
-### 5.3 Conventions model (`.planner/conventions.json`)
+### 5.3 Conventions model (`.keel/conventions.json`)
 
 Per detected component kind:
 - `kind` (repo's own name, e.g. `Supervisor`), `role` (entry / orchestration / data-access / model / other)
@@ -123,7 +123,7 @@ Three views, one app:
 
 Status overlay per component/method (see §5.7).
 
-### 5.5 Plan file (`.planner/plans/<slice>.json`)
+### 5.5 Plan file (`.keel/plans/<slice>.json`)
 
 Plain JSON, committed with the repo. Contains: slice name; components — each either `new` (kind, name, target project/path/namespace, methods) or `existing` (reference to a symbol, plus any new methods planned on it); connections (from, to, payload type); models (new or references to existing types); wiring steps; status per component/method with history (who changed it: `detected` / `agent` / `user`). The MCP server and the UI both read/write this file; there is no other store.
 
@@ -178,7 +178,7 @@ Re-analysis runs on file change (watch, debounced) or manual refresh.
 - Status model and precedence as in §5.7.
 - Canvas built with React Flow (xyflow); pnpm workspaces monorepo.
 - LLM labeling is opt-in and sends summaries only.
-- Plan and conventions files live under `.planner/` in the target repo.
+- Plan and conventions files live under `.keel/` in the target repo.
 
 ## 8. Left to the builder
 

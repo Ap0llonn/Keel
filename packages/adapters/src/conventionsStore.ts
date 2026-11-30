@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Conventions } from '@slice-planner/core';
+import type { Conventions } from '@keel/core';
 
-export const conventionsPath = (repoRoot: string) => join(repoRoot, '.planner', 'conventions.json');
+export const conventionsPath = (repoRoot: string) => join(repoRoot, '.keel', 'conventions.json');
 
 export class ConventionsFileError extends Error {
   constructor(message: string) {
@@ -42,7 +42,7 @@ export async function readConventions(repoRoot: string): Promise<Conventions | n
 
 export async function writeConventions(repoRoot: string, c: Conventions): Promise<string> {
   const path = conventionsPath(repoRoot);
-  await mkdir(join(repoRoot, '.planner'), { recursive: true });
+  await mkdir(join(repoRoot, '.keel'), { recursive: true });
   const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(tmp, `${JSON.stringify(c, null, 2)}\n`, 'utf8');
   await rename(tmp, path);

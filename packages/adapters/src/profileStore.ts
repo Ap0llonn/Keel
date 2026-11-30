@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isLanguageId, type ProfileLayer } from '@slice-planner/core';
+import { isLanguageId, type ProfileLayer } from '@keel/core';
 
 export const profilePath = (repoRoot: string, language: string) =>
-  join(repoRoot, '.planner', 'profiles', `${language}.json`);
+  join(repoRoot, '.keel', 'profiles', `${language}.json`);
 
 /**
  * Reads the repo's profile override for a language as profile layers.
@@ -11,7 +11,7 @@ export const profilePath = (repoRoot: string, language: string) =>
  * so analysis can continue and report it as a warning.
  */
 export async function readProfileLayers(repoRoot: string, language: string): Promise<ProfileLayer[]> {
-  const relPath = `.planner/profiles/${language}.json`;
+  const relPath = `.keel/profiles/${language}.json`;
   if (!isLanguageId(language)) return [{ path: relPath, error: `invalid language id "${language}"` }];
   let text: string;
   try {

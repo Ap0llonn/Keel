@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { PLAN_STATUSES, type ActivityEntry, type NamedType, type PlanStatus, type PlannedMethod } from '@slice-planner/core';
+import { PLAN_STATUSES, type ActivityEntry, type NamedType, type PlanStatus, type PlannedMethod } from '@keel/core';
 import { statusLabel } from '../lib/planning';
 
 /** Returns the user-readable reason an edit was refused, or null when it was applied. */

@@ -5,7 +5,7 @@ import {
   addMethod, connect, deriveTargets, disconnect, plannedNodeId, removeComponent, removeMethod, renameComponent,
   renameSlice, setConnectionPayload, setProperties, setStatus, sliceSlug, updateMethod,
   type ArchitectureMap, type Column, type Conventions, type Plan, type PlanComponent,
-} from '@slice-planner/core';
+} from '@keel/core';
 import { activityFor, connectOptions, endpointLabel, isModelKind, statusLabel } from '../lib/planning';
 import { COLUMN_LABEL, roleVar } from '../lib/roles';
 import type { PlanOp } from '../lib/usePlanning';
@@ -195,7 +195,7 @@ export function PlanInspector({ plan, slug, component, column, map, conventions,
             return e;
           }}
         />
-        <p className="hint">Saved as <code>.planner/plans/{slug}.json</code>. Press Enter to rename.</p>
+        <p className="hint">Saved as <code>.keel/plans/{slug}.json</code>. Press Enter to rename.</p>
         {!component && plan.components.length === 0 && (
           <p className="hint">This plan has no components yet: use the + buttons in its row to add one.</p>
         )}
@@ -203,7 +203,7 @@ export function PlanInspector({ plan, slug, component, column, map, conventions,
           <button type="button" className="btn small danger" onClick={() => setConfirmDelete(true)}>Delete plan…</button>
         ) : (
           <div className="confirm" role="alertdialog" aria-labelledby={`del-${slug}`}>
-            <p id={`del-${slug}`}>Delete the {plan.slice} plan? This removes <code>.planner/plans/{slug}.json</code>; source code is untouched.</p>
+            <p id={`del-${slug}`}>Delete the {plan.slice} plan? This removes <code>.keel/plans/{slug}.json</code>; source code is untouched.</p>
             <button type="button" className="btn small danger" onClick={() => void onDelete()} autoFocus>Delete</button>
             <button type="button" className="btn small" onClick={() => setConfirmDelete(false)}>Cancel</button>
           </div>

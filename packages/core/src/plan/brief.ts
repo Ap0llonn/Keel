@@ -55,7 +55,7 @@ export function buildBrief(details: PlanDetails, profile: Profile): string {
 
   out.push(
     '## Goal', '',
-    `Implement the ${code(details.slice)} slice planned in Slice Planner.`,
+    `Implement the ${code(details.slice)} slice planned in Keel.`,
     `Repository language: ${profile.displayName} (${code(details.language)}). Solution: ${code(details.solutionPath)}.`,
     '',
     '## Rules', '',

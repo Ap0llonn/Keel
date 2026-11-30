@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addComponent, connect, plannedNodeId, sliceSlug, type ArchitectureMap, type MapState, type Plan,
-} from '@slice-planner/core';
+} from '@keel/core';
 import { ConflictDialog } from '../components/ConflictDialog';
 import { Header } from '../components/Header';
 import { Inspector } from '../components/Inspector';
@@ -163,8 +163,8 @@ export default function Page() {
         <div className="canvas">
           {connError && !map && (
             <div className="center"><div className="status-card">
-              <h2>Can’t reach the Slice Planner server</h2>
-              <p>Is <code>slice-planner</code> still running in your terminal? Retrying…</p>
+              <h2>Can’t reach the Keel server</h2>
+              <p>Is <code>keel</code> still running in your terminal? Retrying…</p>
               <pre>{connError}</pre>
             </div></div>
           )}

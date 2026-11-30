@@ -1,4 +1,4 @@
-# Slice Planner — Role Columns on the Map — Design
+# Keel — Role Columns on the Map — Design
 
 *Date: 2026-11-29. Status: approved. Changes the map layout of `2026-11-29-m2-map-view-design.md` (one column per lane) and the "+" slots of `2026-11-29-m3-slice-planning-design.md`.*
 
@@ -21,7 +21,7 @@ This is the first of two pieces. The second, **method unrolling** (open a method
      - else → **Logic** (domain entities like `Order`, value objects, domain DTOs).
    - **Everything else** (kinds with role `other`, unclustered classes such as `TaxCalculator` or `PricingService` users): the column of the types that use it when they all sit in one column; Logic when they are mixed or nothing uses it. The "Unassigned" column disappears.
    - **Interfaces** take the column of their implementation (the class column when paired).
-3. A **manual override**: `.planner/conventions.json` gets an optional `columns` object, `{ "<type name or id>": "entry" | "logic" | "data" }`. A matching entry wins over the computed column. Re-analysis keeps the object as written.
+3. A **manual override**: `.keel/conventions.json` gets an optional `columns` object, `{ "<type name or id>": "entry" | "logic" | "data" }`. A matching entry wins over the computed column. Re-analysis keeps the object as written.
    - **Applied instantly from the inspector:** a "Move to Entry / Logic / Data" control writes the override (keyed by type id) and the map is rebuilt from cached analysis results in well under a second, without running the .NET analyzer. "Reset to computed" removes the entry. Hand edits to `conventions.json` apply on the next rebuild (any move, a Re-analyze, or a server restart).
 4. The inspector shows the node's column and **why** it is there, in one line (e.g. "Entry: returned by `OrdersController.Get`", "Data: `DbSet` on `AppDbContext`", "Logic: used by `OrderService`", "Data: set in conventions.json"), so a wrong guess is easy to spot and fix.
 5. Inside a cell nodes are ordered: interfaces first, then by kind (in layer order), then by name. Each node keeps its kind tag.
@@ -99,8 +99,8 @@ Reasons are short and name one example (the first by name) of what put the type 
 
 ### Cached facts and the column endpoint (`packages/adapters`, `apps/cli`)
 
-- `runAnalysis` also writes the analyzer's facts to `.planner/facts.json`; `mapStore`'s `.gitignore` handling adds `facts.json` next to `map.json` (a cache, never committed).
-- `PUT /api/columns` (requires the `x-slice-planner: 1` header) with `{ typeId, column: 'entry' | 'logic' | 'data' | null }`: sets or removes `conventions.columns[typeId]`, writes `conventions.json` (2-space JSON, trailing newline, atomic write), rebuilds the map with `buildArchitectureMap(facts, conventions)`, writes `map.json`, and returns the new map. Unknown type id → 404; invalid column → 400.
+- `runAnalysis` also writes the analyzer's facts to `.keel/facts.json`; `mapStore`'s `.gitignore` handling adds `facts.json` next to `map.json` (a cache, never committed).
+- `PUT /api/columns` (requires the `x-keel: 1` header) with `{ typeId, column: 'entry' | 'logic' | 'data' | null }`: sets or removes `conventions.columns[typeId]`, writes `conventions.json` (2-space JSON, trailing newline, atomic write), rebuilds the map with `buildArchitectureMap(facts, conventions)`, writes `map.json`, and returns the new map. Unknown type id → 404; invalid column → 400.
 - If `facts.json` is missing (a map cached before this change), the endpoint returns `409 { error: 'Re-analyze once to enable moving types' }` and the inspector shows that message with a Re-analyze button.
 - On server start with a cached map, the map is rebuilt from `facts.json` + `conventions.json` when both exist, so hand edits to `columns` apply after a restart.
 - While an analysis is running, the endpoint returns `409` ("Analysis in progress") rather than racing it.
@@ -116,7 +116,7 @@ Reasons are short and name one example (the first by name) of what put the type 
 
 ## Calls made by Claude (correct if wrong)
 
-- Moving a type from the inspector applies instantly by rebuilding the map from cached facts in `.planner/facts.json` (the user picked instant over re-analyze, reviewer question 1); the override is keyed by type id when set from the inspector.
+- Moving a type from the inspector applies instantly by rebuilding the map from cached facts in `.keel/facts.json` (the user picked instant over re-analyze, reviewer question 1); the override is keyed by type id when set from the inspector.
 
 - Three fixed columns; no "Models" or "Unassigned" column.
 - Leftover types follow their users; Logic when mixed.

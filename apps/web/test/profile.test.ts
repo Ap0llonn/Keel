@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Conventions } from '@slice-planner/core';
+import type { Conventions } from '@keel/core';
 import { planningBlockedReason } from '../lib/profile';
 
 const conv: Conventions = {
   schemaVersion: 1, generatedAt: '', solutionPath: '', layers: [], components: [], sliceTemplate: null,
 };
-const warning = 'No profile for "kotlin": add .planner/profiles/kotlin.json';
+const warning = 'No profile for "kotlin": add .keel/profiles/kotlin.json';
 
 describe('planningBlockedReason', () => {
   it('is null without conventions', () => {

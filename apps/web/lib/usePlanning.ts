@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   focusMap, mergePlansIntoMap,
   type ArchitectureMap, type Conventions, type EditContext, type Plan, type PlanningMap,
-} from '@slice-planner/core';
+} from '@keel/core';
 import { fetchConventions } from './api';
 import { editContextFor } from './planning';
 import type { PlansSession } from './usePlans';

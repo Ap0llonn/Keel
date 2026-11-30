@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Conventions } from '@slice-planner/core';
+import type { Conventions } from '@keel/core';
 import { analyze, type AnalyzeResult } from '../src/analyzeCommand.js';
 import { printSummary } from '../src/printSummary.js';
 import { hasDotnet } from './hasDotnet.js';
 
 const source = fileURLToPath(new URL('../../../fixtures/dotnet/CleanApi', import.meta.url));
-const skipDirs = new Set(['bin', 'obj', '.planner']);
+const skipDirs = new Set(['bin', 'obj', '.keel']);
 
 async function snapshot(root: string, dir = root, out = new Map<string, number>()) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
@@ -21,7 +21,7 @@ async function snapshot(root: string, dir = root, out = new Map<string, number>(
   return out;
 }
 
-describe.skipIf(!hasDotnet)('slice-planner analyze (CleanApi)', () => {
+describe.skipIf(!hasDotnet)('keel analyze (CleanApi)', () => {
   let repo: string;
   let before: Map<string, number>;
   let result: AnalyzeResult;
@@ -60,8 +60,8 @@ describe.skipIf(!hasDotnet)('slice-planner analyze (CleanApi)', () => {
     expect(comp(result.conventions, 'Repository').shape.baseType).toBe('CleanApi.Infrastructure.Repositories.Repository`1');
   });
 
-  it('writes only .planner/conventions.json', async () => {
-    expect(result.writtenPath).toBe(join(repo, '.planner', 'conventions.json'));
+  it('writes only .keel/conventions.json', async () => {
+    expect(result.writtenPath).toBe(join(repo, '.keel', 'conventions.json'));
     expect(await snapshot(repo)).toEqual(before);
   });
 
@@ -82,12 +82,12 @@ describe.skipIf(!hasDotnet)('slice-planner analyze (CleanApi)', () => {
   }, 180_000);
 });
 
-describe.skipIf(!hasDotnet)('slice-planner analyze with a repo profile', () => {
+describe.skipIf(!hasDotnet)('keel analyze with a repo profile', () => {
   async function analyzeWithProfile(profile: unknown) {
     const repo = join(await mkdtemp(join(tmpdir(), 'sp-e2e-')), 'CleanApi');
     await cp(source, repo, { recursive: true, filter: (s) => !skipDirs.has(s.split('/').pop()!) });
-    await mkdir(join(repo, '.planner', 'profiles'), { recursive: true });
-    await writeFile(join(repo, '.planner', 'profiles', 'csharp.json'), JSON.stringify(profile));
+    await mkdir(join(repo, '.keel', 'profiles'), { recursive: true });
+    await writeFile(join(repo, '.keel', 'profiles', 'csharp.json'), JSON.stringify(profile));
     return analyze(repo, { now: new Date('2026-11-29T12:00:00Z') });
   }
 
@@ -95,14 +95,14 @@ describe.skipIf(!hasDotnet)('slice-planner analyze with a repo profile', () => {
     const r = await analyzeWithProfile({ templates: { file: '{Name}.cs.txt' } });
     expect(r.conventions.components.length).toBeGreaterThan(0);
     for (const c of r.conventions.components) expect(c.naming.filePattern.endsWith('.cs.txt')).toBe(true);
-    expect(r.conventions.profile.sources).toEqual(['.planner/profiles/csharp.json']);
+    expect(r.conventions.profile.sources).toEqual(['.keel/profiles/csharp.json']);
   }, 180_000);
 
   it('survives a broken profile with a warning', async () => {
     const r = await analyzeWithProfile({ templates: { fiel: 1 } });
     for (const c of r.conventions.components) expect(c.naming.filePattern.endsWith('.cs')).toBe(true);
     expect(r.conventions.profile.warnings).toHaveLength(1);
-    expect(r.conventions.profile.warnings[0]).toContain('.planner/profiles/csharp.json');
+    expect(r.conventions.profile.warnings[0]).toContain('.keel/profiles/csharp.json');
   }, 180_000);
 });
 
@@ -110,7 +110,7 @@ describe('printSummary', () => {
   it('lists diagnostics as warnings', () => {
     const text = printSummary({
       conventions: { schemaVersion: 1, generatedAt: '', solutionPath: 'A.sln', layers: [], components: [], sliceTemplate: null },
-      writtenPath: '/r/.planner/conventions.json',
+      writtenPath: '/r/.keel/conventions.json',
       diagnostics: ['Failure: project X could not be loaded'],
     });
     expect(text).toContain('Warnings:\n  Failure: project X could not be loaded');

@@ -6,7 +6,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../SlicePlanner.Analyzer/SlicePlanner.Analyzer.csproj" />
+    <ProjectReference Include="../Keel.Analyzer/Keel.Analyzer.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

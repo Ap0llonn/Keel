@@ -4,12 +4,12 @@ import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
-import { ConventionsFileError, readConventions } from '@slice-planner/adapters';
+import { ConventionsFileError, readConventions } from '@keel/adapters';
 import { handleColumnRoute } from './columnRoutes.js';
 import { handlePlanRoute } from './planRoutes.js';
 
 /** The UI sends this header on state-changing calls. */
-export const APP_HEADER = 'x-slice-planner';
+export const APP_HEADER = 'x-keel';
 const ALLOWED_HOSTS = ['127.0.0.1', 'localhost'];
 
 const TYPES: Record<string, string> = {

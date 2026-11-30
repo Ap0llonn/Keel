@@ -1,6 +1,6 @@
-using SlicePlanner.Analyzer;
+using Keel.Analyzer;
 
-namespace SlicePlanner.Analyzer.Tests;
+namespace Keel.Analyzer.Tests;
 
 /// <summary>Analyzes the CleanApi fixture once and shares the facts across tests.</summary>
 public sealed class CleanApiFixture

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArchitectureMap, MapNode, Plan, PlanningNode } from '@slice-planner/core';
+import type { ArchitectureMap, MapNode, Plan, PlanningNode } from '@keel/core';
 import { activityFor, connectOptions, connectTarget, editContextFor, inspectedPlanComponent, plannedOnExisting, saveIndicator, statusLabel } from '../lib/planning';
 import type { PlanEntry } from '../lib/planSession';
 

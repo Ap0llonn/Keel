@@ -1,5 +1,5 @@
-import { plannedColumn } from '@slice-planner/core';
-import type { ArchitectureMap, Column, Conventions, MapNode, PlanningNode } from '@slice-planner/core';
+import { plannedColumn } from '@keel/core';
+import type { ArchitectureMap, Column, Conventions, MapNode, PlanningNode } from '@keel/core';
 import { COLUMN_LABEL } from './roles';
 
 export const NODE_W = 280;

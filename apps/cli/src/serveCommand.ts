@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readMap } from '@slice-planner/adapters';
+import { migrateLegacyFolder, readMap } from '@keel/adapters';
 import { openBrowser } from './openBrowser.js';
 import { rebuildMap, runAnalysis } from './runAnalysis.js';
 import { AnalysisController } from './server/analysisController.js';
@@ -24,6 +24,7 @@ export async function serve(o: ServeOptions): Promise<{ url: string; close(): Pr
   if (!existsSync(join(staticDir, 'index.html'))) throw new Error('UI not built. Run npm run build.');
 
   const repoRoot = resolve(o.repoRoot);
+  await migrateLegacyFolder(repoRoot);
   // Rebuild from cached facts so hand edits to conventions apply; fall back to the cached map.
   const cached = await rebuildMap(repoRoot).catch((e: unknown) => {
     process.stderr.write(`Could not rebuild the map: ${e instanceof Error ? e.message : String(e)}\n`);

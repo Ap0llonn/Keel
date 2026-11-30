@@ -1,21 +1,21 @@
-# Slice Planner — Milestone 3: Planning a New Slice on the Map — Implementation Plan
+# Keel — Milestone 3: Planning a New Slice on the Map — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Plan a new slice on the architecture map (New slice + CRUD presets in the repo's naming, editing, focus mode) with plans autosaved to `.planner/plans/<slug>.json`, and no source code written.
+**Goal:** Plan a new slice on the architecture map (New slice + CRUD presets in the repo's naming, editing, focus mode) with plans autosaved to `.keel/plans/<slug>.json`, and no source code written.
 
 **Architecture:** Core gains a `plan/` module: schema, preset expansion with operation-naming inference, pure edit operations, target derivation, and merging plans into the map. Adapters gain a plan store (content hash, atomic writes). The CLI server gains `/api/plans` routes. The web app keeps the plan in state, applies core edits, autosaves with conflict handling, and renders planned rows on the existing map. The spec's `baseHash` travels beside the plan (`StoredPlan.hash`, PUT body `baseHash`) rather than inside the `Plan` type, so the file on disk never contains it.
 
 **Tech Stack:** existing (TypeScript 5, Zod 4, Vitest 5, Next 16 static export, React 19, @xyflow/react 12, node:http, node:crypto).
 
-**Spec:** `docs/specs/2026-11-29-m3-slice-planning-design.md` (parents: `2026-11-29-m2-map-view-design.md`, `2026-11-29-slice-planner-design.md`).
+**Spec:** `docs/specs/2026-11-29-m3-slice-planning-design.md` (parents: `2026-11-29-m2-map-view-design.md`, `2026-11-29-keel-design.md`).
 
 ## Global Constraints
 
 - Core has no I/O. Everything testable without a browser lives in core or `apps/web/lib`.
-- Nothing is written outside `.planner/plans/` in this milestone.
-- Every mutating HTTP route requires header `x-slice-planner: 1` (403 otherwise); host guard unchanged.
-- Plan files: `schemaVersion: 1`, pretty-printed JSON (2 spaces) + trailing newline, committed with the repo (not added to `.planner/.gitignore`).
+- Nothing is written outside `.keel/plans/` in this milestone.
+- Every mutating HTTP route requires header `x-keel: 1` (403 otherwise); host guard unchanged.
+- Plan files: `schemaVersion: 1`, pretty-printed JSON (2 spaces) + trailing newline, committed with the repo (not added to `.keel/.gitignore`).
 - Slug: `^[a-z0-9-]+$`, kebab-case of the slice name (`OrderItem` → `order-item`).
 - Identifiers (slice, component, method, parameter, property names): `^[A-Za-z_][A-Za-z0-9_]*$`. Types: non-empty free text.
 - Autosave debounce 500 ms (immediate on component add/remove); plans poll every 2 s.
@@ -194,7 +194,7 @@ Rules (from the spec):
   export function deletePlan(repoRoot: string, slug: string): Promise<void>;
   ```
   HTTP: `GET /api/plans` → `{ plans: StoredPlan[], errors }`. `PUT /api/plans/:slug` body `{ plan, baseHash, previousSlug? }`, query `force=1` → 200 `StoredPlan` | 400 `{ error }` (invalid slug, body, or slug ≠ `sliceSlug(plan.slice)`) | 409 `{ error, current }`. `DELETE /api/plans/:slug` → 204. Mutating routes need the app header (403).
-- `savePlan`: conflict when (file exists and `hash(file) !== baseHash`) or (file exists and `baseHash === null`), unless `force`. Rename (`previousSlug` set and different): conflict if the new slug's file exists; write new, then delete old. Atomic write: temp file in the same dir + `rename`. Creates `.planner/plans/`.
+- `savePlan`: conflict when (file exists and `hash(file) !== baseHash`) or (file exists and `baseHash === null`), unless `force`. Rename (`previousSlug` set and different): conflict if the new slug's file exists; write new, then delete old. Atomic write: temp file in the same dir + `rename`. Creates `.keel/plans/`.
 
 - [ ] **Step 1: Write failing tests** (temp dirs): save new → file + hash; save with stale `baseHash` → `PlanConflictError` with `current`; `force` overwrites; invalid JSON file shows in `errors`, not `plans`; rename writes new slug and removes old; rename onto an existing slug → conflict. Routes: 403 without header; 400 for `..%2Fx`, `Order`, `a/b`; 409 body includes `current`; GET returns saved plan with hash; DELETE removes the file.
 - [ ] **Step 2: Run** `npx vitest run packages/adapters/test/planStore.test.ts apps/cli/test/planRoutes.test.ts` — Expected: FAIL.
@@ -254,5 +254,5 @@ Behavior (spec goals 1–6):
 
 - [ ] **Step 1: Build** `npm run build` — Expected: success.
 - [ ] **Step 2: Run** `npm test` — Expected: all PASS.
-- [ ] **Step 3: Browser check** on `fixtures/dotnet/CleanApi` (`node apps/cli/dist/index.js fixtures/dotnet/CleanApi --no-open`): create Order with Get/List/Create → row appears below User with the Task 2 names; edit a method → `Saved` and file `.planner/plans/order.json` updated; connect `OrderSupervisor` → `IUserRepository` (stored as `UserRepository`); focus hides Product; rename slice to Invoice → `invoice.json` exists, `order.json` gone; hand-edit the file while a field is dirty → conflict dialog; delete plan. Expected: each as described.
-- [ ] **Step 4: Commit** `feat(web): plan a new slice on the map`; then remove the fixture's `.planner/plans/` from the working tree (fixtures' `.planner/` is git-ignored).
+- [ ] **Step 3: Browser check** on `fixtures/dotnet/CleanApi` (`node apps/cli/dist/index.js fixtures/dotnet/CleanApi --no-open`): create Order with Get/List/Create → row appears below User with the Task 2 names; edit a method → `Saved` and file `.keel/plans/order.json` updated; connect `OrderSupervisor` → `IUserRepository` (stored as `UserRepository`); focus hides Product; rename slice to Invoice → `invoice.json` exists, `order.json` gone; hand-edit the file while a field is dirty → conflict dialog; delete plan. Expected: each as described.
+- [ ] **Step 4: Commit** `feat(web): plan a new slice on the map`; then remove the fixture's `.keel/plans/` from the working tree (fixtures' `.keel/` is git-ignored).

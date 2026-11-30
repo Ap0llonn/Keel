@@ -4,7 +4,7 @@
 
 **Goal:** Replace the one-column-per-kind map with three columns (Entry, Logic, Data), place data types by usage, and let the user move a type to another column instantly from the inspector.
 
-**Architecture:** Core computes each node's column and the reason while building the map (`placeColumns`), honouring `conventions.columns` overrides. The CLI keeps the analyzer's facts in `.planner/facts.json`, so `PUT /api/columns` can rewrite the override and rebuild the map without re-running the analyzer. The web app lays out three columns, shows kind tags, a per-column "+ Add…" menu in planned rows, and a "Move to" control in the inspector.
+**Architecture:** Core computes each node's column and the reason while building the map (`placeColumns`), honouring `conventions.columns` overrides. The CLI keeps the analyzer's facts in `.keel/facts.json`, so `PUT /api/columns` can rewrite the override and rebuild the map without re-running the analyzer. The web app lays out three columns, shows kind tags, a per-column "+ Add…" menu in planned rows, and a "Move to" control in the inspector.
 
 **Tech Stack:** TypeScript, Zod 4, Vitest; Node `node:http` server; Next.js 16 static export, React 19, @xyflow/react 12.
 
@@ -17,8 +17,8 @@
 - Data types are placed by usage, never by name suffix.
 - `MAP_SCHEMA_VERSION` becomes `4`.
 - `conventions.json` keeps `schemaVersion: 1`; `columns` is optional; `mergeConventions` carries `previous.columns` over unchanged.
-- `.planner/facts.json` is a cache: listed in `.planner/.gitignore` next to `map.json`.
-- Every mutating route requires the header `x-slice-planner: 1` (403 without it).
+- `.keel/facts.json` is a cache: listed in `.keel/.gitignore` next to `map.json`.
+- Every mutating route requires the header `x-keel: 1` (403 without it).
 - `conventions.json` is written as 2-space JSON with a trailing newline, atomically (temp file + rename).
 - Kinds (`lane`) still drive naming, placement, presets, plans and the MCP brief; none of those change.
 - Column header colours reuse the role variables: Entry → `--role-entry`, Logic → `--role-orchestration`, Data → `--role-data-access`.
@@ -186,12 +186,12 @@ git commit -m "feat(core): map nodes carry their column and reason"
 
 **Interfaces:**
 - Produces:
-  - `factsPath(repoRoot: string): string` → `<repoRoot>/.planner/facts.json`
+  - `factsPath(repoRoot: string): string` → `<repoRoot>/.keel/facts.json`
   - `readFacts(repoRoot: string): Promise<FactsDocument | null>` — null when missing or invalid (`parseFacts` fails).
-  - `writeFacts(repoRoot: string, facts: FactsDocument): Promise<string>` — 2-space JSON + newline, ensures `.planner/.gitignore` lists `facts.json`.
+  - `writeFacts(repoRoot: string, facts: FactsDocument): Promise<string>` — 2-space JSON + newline, ensures `.keel/.gitignore` lists `facts.json`.
   - `ensurePlannerGitignore(repoRoot: string, entries: string[]): Promise<void>` exported from `mapStore.ts`; `writeMap` calls it with `['map.json']`, `writeFacts` with `['facts.json']`.
 
-- [ ] **Step 1: Write the failing tests**: write then read returns an equal document; a missing file → null; a file with `{}` → null; after `writeFacts` then `writeMap` the `.gitignore` contains both `map.json` and `facts.json` exactly once each; `writeConventions` leaves no `*.tmp` file in `.planner/` and the file ends with `\n`.
+- [ ] **Step 1: Write the failing tests**: write then read returns an equal document; a missing file → null; a file with `{}` → null; after `writeFacts` then `writeMap` the `.gitignore` contains both `map.json` and `facts.json` exactly once each; `writeConventions` leaves no `*.tmp` file in `.keel/` and the file ends with `\n`.
 
 - [ ] **Step 2: Run to verify they fail**
 
@@ -321,7 +321,7 @@ git commit -m "feat(web): three-column layout with per-column add slots"
 Run: `npm run build && (cd apps/web && npx vitest run) && (cd apps/cli && npx vitest run)`
 Expected: build succeeds, all pass.
 
-- [ ] **Step 5: Verify in the browser** on FolderApi: `node apps/cli/dist/index.js fixtures/dotnet/FolderApi --no-open --port 4401`, open `http://127.0.0.1:4401`. Expected: three columns; `OrderDto` and `CancelOrderCommand` in Entry; `Order`, `OrderPolicy`, `CancelOrderHandler` in Logic; `AppDb` and repositories in Data; selecting `OrderDto` shows "Column: Entry — Entry: in OrdersController.Get"; "Move to Logic" moves it within a second and adds `"columns"` to `fixtures/dotnet/FolderApi/.planner/conventions.json`; "Reset to computed" moves it back; "New slice" → a planned row with three "+ Add…" slots whose Logic menu lists Service, Handler, Policy.
+- [ ] **Step 5: Verify in the browser** on FolderApi: `node apps/cli/dist/index.js fixtures/dotnet/FolderApi --no-open --port 4401`, open `http://127.0.0.1:4401`. Expected: three columns; `OrderDto` and `CancelOrderCommand` in Entry; `Order`, `OrderPolicy`, `CancelOrderHandler` in Logic; `AppDb` and repositories in Data; selecting `OrderDto` shows "Column: Entry — Entry: in OrdersController.Get"; "Move to Logic" moves it within a second and adds `"columns"` to `fixtures/dotnet/FolderApi/.keel/conventions.json`; "Reset to computed" moves it back; "New slice" → a planned row with three "+ Add…" slots whose Logic menu lists Service, Handler, Policy.
 
 - [ ] **Step 6: Commit**
 

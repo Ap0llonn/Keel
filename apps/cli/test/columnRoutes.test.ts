@@ -3,8 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildArchitectureMap, inferConventions, mergeConventions, type ArchitectureMap, type FactsDocument, type TypeFact } from '@slice-planner/core';
-import { readConventions, writeConventions, writeFacts, writeMap } from '@slice-planner/adapters';
+import { buildArchitectureMap, inferConventions, mergeConventions, type ArchitectureMap, type FactsDocument, type TypeFact } from '@keel/core';
+import { readConventions, writeConventions, writeFacts, writeMap } from '@keel/adapters';
 import { AnalysisController } from '../src/server/analysisController.js';
 import { createAppServer } from '../src/server/httpServer.js';
 
@@ -28,7 +28,7 @@ const facts: FactsDocument = {
     t('OrderDto', { kind: 'record', properties: [{ name: 'Id', type: 'int' }] }),
   ],
 };
-const H = { 'x-slice-planner': '1', 'content-type': 'application/json' };
+const H = { 'x-keel': '1', 'content-type': 'application/json' };
 
 describe('PUT /api/columns', () => {
   let base: string;
@@ -74,7 +74,7 @@ describe('PUT /api/columns', () => {
 
   const put = (body: unknown, headers: Record<string, string> = H, url = base) =>
     fetch(`${url}/api/columns`, { method: 'PUT', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
-  const conv = async () => JSON.parse(await readFile(join(repoRoot, '.planner', 'conventions.json'), 'utf8'));
+  const conv = async () => JSON.parse(await readFile(join(repoRoot, '.keel', 'conventions.json'), 'utf8'));
   const node = (map: ArchitectureMap, id: string) => map.nodes.find((n) => n.id === id)!;
 
   it('rejects a call without the app header', async () => {
@@ -152,7 +152,7 @@ describe('PUT /api/columns', () => {
       expect(r.status).toBe(200);
       expect(analysis).toBeDefined();
       await analysis;
-      const written = JSON.parse(await readFile(join(root, '.planner', 'conventions.json'), 'utf8'));
+      const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
       expect(written.columns).toEqual({ 'App.OrderDto': 'data' });
       const state = c.state();
       expect(state.status).toBe('ready');
@@ -173,7 +173,7 @@ describe('PUT /api/columns', () => {
         await writeConventions(root, { ...inferConventions(facts, new Date('2026-11-29T00:00:00Z')), columns } as never);
         const r = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
         expect(r.status).toBe(200);
-        const written = JSON.parse(await readFile(join(root, '.planner', 'conventions.json'), 'utf8'));
+        const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
         expect(written.columns).toEqual({ 'App.OrderDto': 'data' });
       }
     } finally {

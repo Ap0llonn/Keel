@@ -1,4 +1,4 @@
-namespace SlicePlanner.Analyzer.Tests;
+namespace Keel.Analyzer.Tests;
 
 [Collection("CleanApi")]
 public class RegistrationAndEndpointTests(CleanApiFixture f)
@@ -6,7 +6,7 @@ public class RegistrationAndEndpointTests(CleanApiFixture f)
     [Fact]
     public void Registrations_Found()
     {
-        Assert.Equal(4, f.Facts.Registrations.Count);
+        Assert.Equal(6, f.Facts.Registrations.Count);
         var r = Assert.Single(f.Facts.Registrations, x => x.Implementation == "CleanApi.Application.Supervisors.UserSupervisor");
         Assert.Equal("CleanApi.Application.Supervisors.IUserSupervisor", r.Service);
         Assert.Equal("Scoped", r.Lifetime);
@@ -22,7 +22,7 @@ public class RegistrationAndEndpointTests(CleanApiFixture f)
         Assert.Equal("controller", get.Kind);
         Assert.Equal("Get", get.Method);
         Assert.Equal("api/users", get.Route);
-        Assert.Equal(4, f.Facts.Endpoints.Count(e => e.Kind == "controller"));
+        Assert.Equal(7, f.Facts.Endpoints.Count(e => e.Kind == "controller"));
     }
 
     [Fact]
