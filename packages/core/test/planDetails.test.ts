@@ -21,6 +21,19 @@ const existingComponent = (plan: Plan, nodeId: string): Plan => ({
   }],
 });
 
+describe('planDetails violations', () => {
+  it('keeps only the violations touching the plan row', () => {
+    const { map, conventions } = setup();
+    const plan = createSlicePlan({ slice: 'Order', ops: ['get'], now }, map, conventions, []);
+    const [first, outside] = map.nodes;
+    const inRow = { ...first!, row: 'Order' };
+    const mk = (from: string, to: string, message: string) => ({ from, to, edgeKind: 'uses' as const, rule: 'column' as const, message });
+    const withV = { ...map, nodes: [inRow, ...map.nodes.slice(1)], violations: [mk(inRow.id, outside!.id, 'inside'), mk(outside!.id, outside!.id, 'outside')] };
+    expect(planDetails(plan, conventions, withV, none).violations.map((v) => v.message)).toEqual(['inside']);
+    expect(planDetails(plan, conventions, null, none).violations).toEqual([]);
+  });
+});
+
 describe('planDetails', () => {
   it('derives targets, registration and names for the supervisor', () => {
     const { map, conventions, plan } = fixture();

@@ -152,12 +152,7 @@ describe('buildBrief architecture section', () => {
   };
 
   it('describes the clean style, its rules and the violations of the plan row', () => {
-    const { brief } = build('clean', (m) => ({
-      ...m,
-      violations: [
-        { from: 'a', to: 'b', edgeKind: 'uses', rule: 'column', message: 'Domain reaches Infrastructure', },
-      ],
-    }));
+    const { brief } = build('clean');
     expect(brief).toContain('## Architecture');
     expect(brief).toContain('Style: Clean Architecture');
     expect(brief).toContain('- Domain may depend on: nothing.');
@@ -168,7 +163,7 @@ describe('buildBrief architecture section', () => {
 
   it('lists the current violations of the plan row', () => {
     const { map, details } = build('clean');
-    const row = map.nodes[0]!;
+    const row = map.nodes.find((n) => n.row === 'Order') ?? map.nodes[0]!;
     const withV = { ...details, violations: [{ from: row.id, to: 'x', edgeKind: 'uses' as const, rule: 'column' as const, message: 'Domain reaches Infrastructure' }] };
     const brief = buildBrief(withV, CSHARP_PROFILE);
     expect(brief).toContain('### Current violations');

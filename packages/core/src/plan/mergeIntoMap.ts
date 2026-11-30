@@ -44,7 +44,7 @@ export function plannedColumn(map: ArchitectureMap, kind: string, conventions: C
   const cols = style.columns;
   const tie = (cols.find((c) => c.planRoles.includes('orchestration')) ?? cols[Math.floor(cols.length / 2)]!).id;
   const counts = new Map<string, number>();
-  for (const n of map.nodes) if (n.kind === kind) counts.set(n.column, (counts.get(n.column) ?? 0) + 1);
+  for (const n of map.nodes) if (n.kind === kind && n.typeKind !== 'interface') counts.set(n.column, (counts.get(n.column) ?? 0) + 1);
   if (counts.size > 0) {
     const top = Math.max(...counts.values());
     const winners = [...counts].filter(([, c]) => c === top).map(([col]) => col);

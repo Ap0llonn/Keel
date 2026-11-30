@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  connect, createSlicePlan, focusMap, mergePlansIntoMap, planMethodOnExisting, plannedNodeId, sliceSlug,
+  connect, createSlicePlan, planDetails, focusMap, mergePlansIntoMap, planMethodOnExisting, plannedNodeId, sliceSlug,
   plannedColumn, planRow, buildArchitectureMap, inferConventions, type Conventions, type ArchitectureMap, type EditContext, type MapNode, type Plan, type TypeFact,
 } from '../src/index.js';
 import { chainFacts } from './fixtures.js';
@@ -318,7 +318,17 @@ describe('plans in an architecture style', () => {
   const inStyle = (c: Conventions, style: string): Conventions => ({ ...c, architecture: { style, source: 'user-edited' } });
   const bare = { ...setup().map, nodes: [] as MapNode[] };
 
-  it('puts a planned Repository in the clean infrastructure column, and in layered data', () => {
+  it('puts a planned Repository in the clean infrastructure column, counting classes only', () => {
+    const { map, conventions } = setup();
+    const f = chainFacts();
+    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    const kind = clean.nodes.find((n) => n.name === 'UserRepository')!.kind!;
+    expect(clean.nodes.some((n) => n.kind === kind && n.typeKind === 'interface')).toBe(true);
+    expect(plannedColumn(clean, kind, conventions)).toBe('infrastructure');
+    expect(plannedColumn(map, kind, conventions)).toBe('data');
+  });
+
+  it('falls back to the role column when no node has the kind', () => {
     const { map, conventions } = setup();
     const f = chainFacts();
     const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
@@ -354,6 +364,8 @@ describe('plans in an architecture style', () => {
     expect(pm.rows.filter((r) => r.name === 'Orders')).toHaveLength(1);
     const inv = mergePlansIntoMap(map, [createSlicePlan({ slice: 'Invoice', ops: ['get'], now }, map, conv, [])], conv);
     expect(inv.nodes.filter((n) => n.planned).every((n) => n.row === 'Invoice')).toBe(true);
-    for (const n of planned) expect(map.violations.some((v) => v.from === n.id || v.to === n.id)).toBe(false);
+    const details = planDetails(plan, conv, pm as ArchitectureMap, new Set());
+    expect(details.violations.some((v) => v.from.startsWith('plan:') || v.to.startsWith('plan:'))).toBe(false);
+    expect(pm.edges.every((e) => e.kind === 'planned' || !e.from.startsWith('plan:'))).toBe(true);
   });
 });
