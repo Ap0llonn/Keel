@@ -8,10 +8,12 @@ Types that no single slice owns (services, rules, validators, entities, base cla
 
 ## Decisions
 
-1. **Copy, don't move.** A type in "Other" that a slice reaches is drawn in that slice's row, once per slice that reaches it. It leaves "Other". A type in "Other" that no slice reaches stays there.
-2. **Reach** = following links from a slice's types (uses, implements, inherits, dispatches, planned) through "Other" types, transitively. A slice that calls `PricingService` also gets `TaxCalculator` when `PricingService` uses it. When an interface is reached, its implementations come with it (`IDiscountRule` brings `BulkDiscountRule`, `CouponDiscountRule`…), because the slice may run any of them.
-3. **Only "Other" types are copied.** A link from one slice to a type owned by another slice stays a link between the two rows; copying slice-owned types would blur which slice owns what.
-4. **Links stay in the row.** A link from a card to a type that has a copy in the same row goes to that copy.
+*Revised the same day at the user's request: each slice is an independent snapshot, one class deep.*
+
+1. **Copy, don't move.** A type that a slice's own types link to is drawn in that slice's row, once per slice that uses it. A type in "Other" that some slice uses leaves "Other", unless a type still in "Other" uses it directly.
+2. **One class deep.** Only the direct links of the slice's own types count (uses, implements, inherits, dispatches, planned). If the slice uses `PricingService` and `PricingService` uses `TaxCalculator`, the slice shows `PricingService` only. Implementations of a used interface are not pulled in.
+3. **Every slice is self-contained.** Types owned by another slice are copied too, so no link crosses from one slice to another. The owning slice keeps the real card.
+4. **Links stay in the row.** A copy is a snapshot: it draws links only to cards in its own row (the slice's types, or other copies there). "Other" keeps the types no slice uses, plus what they use directly.
 5. **One type, many cards.** Every copy is the same type: clicking any copy selects the type and highlights all its cards; the inspector, "Open flow", "Move to" and plans work on the real type. A copy carries a small "shared" tag listing the other rows it appears in.
 6. **Display only.** Done in the web app after interface pairing (`lib/shared.ts`), like pair cards. Core, the map format, plans and the MCP brief are unchanged.
 

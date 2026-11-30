@@ -27,48 +27,46 @@ describe('replicateShared', () => {
     expect(r.rowsOf.get('Pricing')).toEqual(['Order', 'Product']);
   });
 
-  it('follows Other types transitively', () => {
+  it('goes one class deep: what a copy uses is not drawn in the slice', () => {
     const r = replicateShared({
       nodes: [n('A', 'Order'), n('Pricing', 'Other'), n('Tax', 'Other')],
       edges: [e('A', 'Pricing'), e('Pricing', 'Tax')],
     });
-    expect(ids(r.map)).toEqual(['A|Order', 'Pricing@Order|Order', 'Tax@Order|Order']);
-    expect(links(r.map)).toEqual(['A>Pricing@Order', 'Pricing@Order>Tax@Order']);
+    expect(ids(r.map)).toEqual(['A|Order', 'Pricing@Order|Order', 'Tax|Other']);
+    expect(links(r.map)).toEqual(['A>Pricing@Order']);
   });
 
-  it('brings the implementations of a reached interface', () => {
+  it('copies a type owned by another slice instead of linking across rows', () => {
+    const r = replicateShared({ nodes: [n('A', 'Order'), n('Repo', 'Product')], edges: [e('A', 'Repo')] });
+    expect(ids(r.map)).toEqual(['A|Order', 'Repo@Order|Order', 'Repo|Product']);
+    expect(links(r.map)).toEqual(['A>Repo@Order']);
+    expect(r.rowsOf.get('Repo')).toEqual(['Product', 'Order']);
+  });
+
+  it('links a copy to its own slice types in the same row', () => {
     const r = replicateShared({
-      nodes: [n('A', 'Order'), n('IRule', 'Other', 'interface'), n('Bulk', 'Other'), n('Coupon', 'Other')],
-      edges: [e('A', 'IRule'), e('Bulk', 'IRule', 'implements'), e('Coupon', 'IRule', 'implements')],
+      nodes: [n('A', 'Order'), n('Order', 'Order'), n('Pricing', 'Other')],
+      edges: [e('A', 'Pricing'), e('Pricing', 'Order')],
     });
-    expect(ids(r.map)).toEqual(['A|Order', 'Bulk@Order|Order', 'Coupon@Order|Order', 'IRule@Order|Order']);
-    expect(links(r.map)).toEqual(['A>IRule@Order', 'Bulk@Order>IRule@Order', 'Coupon@Order>IRule@Order']);
+    expect(links(r.map)).toEqual(['A>Pricing@Order', 'Pricing@Order>Order']);
   });
 
-  it('keeps unreached Other types, and their own dependencies, in Other', () => {
+  it('keeps unused Other types, and what they use directly, in Other', () => {
     const r = replicateShared({
       nodes: [n('A', 'Order'), n('Pricing', 'Other'), n('Job', 'Other'), n('Clock', 'Other')],
       edges: [e('A', 'Pricing'), e('Job', 'Pricing'), e('Job', 'Clock')],
     });
     expect(ids(r.map)).toEqual(['A|Order', 'Clock|Other', 'Job|Other', 'Pricing@Order|Order', 'Pricing|Other']);
     expect(links(r.map)).toEqual(['A>Pricing@Order', 'Job>Clock', 'Job>Pricing']);
-    expect(r.rowsOf.get('Pricing')).toEqual(['Order', 'Other']);
+    expect(r.rowsOf.get('Pricing')).toEqual(['Other', 'Order']);
   });
 
-  it('leaves links between slices alone', () => {
-    const r = replicateShared({ nodes: [n('A', 'Order'), n('Repo', 'Product')], edges: [e('A', 'Repo')] });
-    expect(links(r.map)).toEqual(['A>Repo']);
-  });
-
-  it('draws a link once when two copies would duplicate it', () => {
-    const r = replicateShared({
-      nodes: [n('A', 'Order'), n('P', 'Other')],
-      edges: [e('A', 'P'), e('A', 'P')],
-    });
+  it('draws a link once when two edges would duplicate it', () => {
+    const r = replicateShared({ nodes: [n('A', 'Order'), n('P', 'Other')], edges: [e('A', 'P'), e('A', 'P')] });
     expect(r.map.edges).toHaveLength(1);
   });
 
-  it('returns the same map when nothing is shared', () => {
+  it('returns the same map when no slice uses anything outside itself', () => {
     const map = { nodes: [n('A', 'Order'), n('Job', 'Other')], edges: [e('Job', 'A')] };
     const r = replicateShared(map);
     expect(r.map).toBe(map);
