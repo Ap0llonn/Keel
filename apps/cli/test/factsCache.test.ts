@@ -26,7 +26,7 @@ const t = (id: string): TypeFact => ({
   isAbstract: false, isStatic: false,
 });
 const facts = (...ids: string[]): FactsDocument => ({
-  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
+  schemaVersion: 3, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
   types: ids.map(t),
 });
 

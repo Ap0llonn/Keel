@@ -83,10 +83,10 @@ public class MethodFlowTests(CleanApiFixture f)
     }
 
     [Fact]
-    public void Json_SchemaVersion2AndNullConstructorFlow()
+    public void Json_SchemaVersion3AndNullConstructorFlow()
     {
         var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
-        Assert.Contains("\"schemaVersion\": 2", JsonSerializer.Serialize(f.Facts, options));
+        Assert.Contains("\"schemaVersion\": 3", JsonSerializer.Serialize(f.Facts, options));
         Assert.Contains("\"constructorFlow\": null", JsonSerializer.Serialize(f.Type(Sup + "OrderSupervisor"), options));
     }
 }

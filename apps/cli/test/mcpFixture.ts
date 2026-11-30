@@ -68,7 +68,7 @@ function facts(): FactsDocument {
     service: svc, implementation: impl, lifetime: 'Scoped' as const, file: 'src/CleanApi.Api/Program.cs', line,
   });
   return {
-    schemaVersion: 2, language: 'csharp', solutionPath: 'CleanApi.sln', projects: [], types, diagnostics: [],
+    schemaVersion: 3, language: 'csharp', solutionPath: 'CleanApi.sln', projects: [], types, diagnostics: [],
     registrations: ['User', 'Product'].flatMap((S, i) => [
       reg(`CleanApi.Application.Supervisors.I${S}Supervisor`, `CleanApi.Application.Supervisors.${S}Supervisor`, 10 + i),
       reg(`CleanApi.Application.Abstractions.I${S}Repository`, `CleanApi.Infrastructure.Repositories.${S}Repository`, 20 + i),

@@ -28,6 +28,7 @@ export const StepSchema = z
     span: z.number().int().min(0),
     context: z.array(TagSchema),
     notImplemented: z.boolean(),
+    dispatched: z.literal(true).optional(),
   })
   .strict();
 
@@ -96,7 +97,7 @@ export const EndpointFactSchema = z
 
 export const FactsDocumentSchema = z
   .object({
-    schemaVersion: z.literal(2),
+    schemaVersion: z.literal(3),
     language: z.string().regex(/^[a-z0-9-]+$/).default('csharp'),
     solutionPath: z.string(),
     projects: z.array(ProjectFactSchema),

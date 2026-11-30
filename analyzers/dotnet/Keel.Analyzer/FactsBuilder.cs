@@ -79,7 +79,7 @@ public static partial class FactsBuilder
         }
 
         return new FactsDocument(
-            SchemaVersion: 2,
+            SchemaVersion: 3,
             Language: "csharp",
             SolutionPath: Symbols.RelativePath(Path.GetFullPath(solutionPath), repoRoot),
             Projects: projects.Values.ToList(),

@@ -6,7 +6,7 @@ import type { ArchitectureMap, FactsDocument } from '@keel/core';
 import { factsPath, readFacts, writeFacts, writeMap } from '../src/index.js';
 
 const facts: FactsDocument = {
-  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln',
+  schemaVersion: 3, language: 'csharp', solutionPath: 'A.sln',
   projects: [], types: [], registrations: [], endpoints: [], diagnostics: [],
 };
 

@@ -14,7 +14,7 @@ const t = (name: string, p: Partial<TypeFact> = {}): TypeFact => ({
   isAbstract: false, isStatic: false, ...p,
 });
 const facts: FactsDocument = {
-  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
+  schemaVersion: 3, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
   types: [
     t('OrdersController', {
       baseType: 'Microsoft.AspNetCore.Mvc.ControllerBase', attributes: ['ApiController', 'Route'],

@@ -18,7 +18,7 @@ const t = (id: string, name: string, p: Partial<TypeFact> = {}): TypeFact => ({
   isAbstract: false, isStatic: false, ...p,
 });
 const facts: FactsDocument = {
-  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
+  schemaVersion: 3, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
   types: [
     t('App.Svc', 'Svc', {
       methods: [{ name: 'Run', signature: 'Run()', returnType: 'int', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented', flow }],

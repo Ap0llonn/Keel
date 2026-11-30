@@ -794,4 +794,27 @@ public class FlowBuilderTests
             flow.Steps.Select(s => flow.Spans[s.Span].Text));
         AssertCall(flow.Steps[2], "App.Svc", "Save()", awaited: false);
     }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Camel = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        WriteIndented = false,
+    };
+
+    [Fact]
+    public void Serialize_OmitsDispatchedWhenNull()
+    {
+        var step = new StepFact("code", null, new List<TargetFact>(), false, 0, new List<TagFact>(), false);
+        var json = System.Text.Json.JsonSerializer.Serialize(step, Camel);
+        Assert.DoesNotContain("\"dispatched\"", json);
+        Assert.Contains("\"target\":null", json);
+    }
+
+    [Fact]
+    public void Serialize_WritesDispatchedWhenTrue()
+    {
+        var step = new StepFact("call", null, new List<TargetFact>(), false, 0, new List<TagFact>(), false, true);
+        var json = System.Text.Json.JsonSerializer.Serialize(step, Camel);
+        Assert.Contains("\"dispatched\":true", json);
+    }
 }
