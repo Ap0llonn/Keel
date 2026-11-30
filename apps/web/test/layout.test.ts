@@ -232,6 +232,13 @@ describe('chips', () => {
     expect([...chips].sort()).toEqual(['OrderStatus', 'UserDto', 'UserDto@Product']);
   });
 
+  it('chipIdsOf keeps a class a card when a hidden interface of it is violated', () => {
+    const nodes = [dto('GetUserQuery'), dto('Other')];
+    const ifaces = new Map([['GetUserQuery', [{ id: 'IQuery' }]], ['Other', [{ id: 'IOther' }]]]);
+    const chips = chipIdsOf(nodes, [{ from: 'X', to: 'IQuery' }], undefined, undefined, ifaces);
+    expect([...chips]).toEqual(['Other']);
+  });
+
   it('chipIdsOf keeps the end of a planned edge a card, not a chip', () => {
     const nodes = [dto('PlannedTarget'), dto('UsedDto'), dto('Copy@Product')];
     const edges = [

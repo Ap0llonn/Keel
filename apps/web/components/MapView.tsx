@@ -238,7 +238,7 @@ interface Props {
 }
 
 export function MapView({ map, originOf, rowsOf, interfacesOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
-  const chipIds = useMemo(() => chipIdsOf(map.nodes, map.violations, originOf, map.edges), [map, originOf]);
+  const chipIds = useMemo(() => chipIdsOf(map.nodes, map.violations, originOf, map.edges, interfacesOf), [map, originOf, interfacesOf]);
   const layout = useMemo(() => layoutMap(map, chipIds), [map, chipIds]);
   // Copies of a shared type are the same type: every callback and highlight works on the real id.
   const origin = (id: string) => originOf.get(id) ?? id;

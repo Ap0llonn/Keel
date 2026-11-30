@@ -24,11 +24,12 @@ export function chipWidth(name: string, tag: string, max: number): number {
 /**
  * Cards drawn as chips: real (not planned, folded or missing) method-less data types that are not interfaces and are
  * not an end of any violation or planned link. `originOf` maps a copy's id to its real id, which is what violations
- * and edges name.
+ * and edges name. A class whose hidden interface (`interfacesOf`) is an end of a violation stays a card too, since
+ * that violation is drawn on its links.
  */
 export function chipIdsOf(
   nodes: (PlanningNode | MapNode)[], violations: { from: string; to: string }[], originOf?: Map<string, string>,
-  edges?: { from: string; to: string; kind: string }[],
+  edges?: { from: string; to: string; kind: string }[], interfacesOf?: Map<string, { id: string }[]>,
 ): Set<string> {
   const violated = new Set([
     ...violations.flatMap((v) => [v.from, v.to]),
@@ -39,7 +40,9 @@ export function chipIdsOf(
     const f = n as Partial<PlanningNode>;
     if (f.planned || f.folded || f.missing) continue;
     if (n.typeKind === 'interface' || n.methods.length > 0) continue;
-    if (violated.has(n.id) || violated.has(originOf?.get(n.id) ?? n.id)) continue;
+    const real = originOf?.get(n.id) ?? n.id;
+    if (violated.has(n.id) || violated.has(real)) continue;
+    if (interfacesOf?.get(real)?.some((i) => violated.has(i.id)) || interfacesOf?.get(n.id)?.some((i) => violated.has(i.id))) continue;
     out.add(n.id);
   }
   return out;
