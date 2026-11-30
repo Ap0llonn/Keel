@@ -23,7 +23,7 @@ const CLEAN_COLUMNS: MapColumn[] = [
 
 function mapOf(nodes: MapNode[], rows = ['Product', 'User', 'Other']): ArchitectureMap {
   return {
-    schemaVersion: 7, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [], violations: [],
+    schemaVersion: 8, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [], endpoints: [], violations: [],
     style: { id: 'layered', displayName: 'Layered', reason: 'No Clean Architecture projects or feature folders found' },
     columns: LAYERED_COLUMNS,
     lanes: [

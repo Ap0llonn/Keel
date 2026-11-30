@@ -40,6 +40,14 @@ const ArchitectureMapSchema = z.object({
     dependencies: z.array(z.string()),
   })),
   edges: z.array(z.object({ from: z.string(), to: z.string(), kind: EdgeKindSchema })),
+  endpoints: z.array(z.object({
+    id: z.string(),
+    httpMethod: z.string(),
+    route: z.string(),
+    typeId: z.string(),
+    method: z.string(),
+    signature: z.string(),
+  })),
   violations: z.array(z.object({
     from: z.string(),
     to: z.string(),

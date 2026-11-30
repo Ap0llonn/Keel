@@ -20,6 +20,7 @@ const map: ArchitectureMap = {
   rows: [{ name: 'Orders' }],
   nodes: [node('Order', 'domain'), node('OrderService', 'application')],
   edges: [{ from: 'Order', to: 'OrderService', kind: 'uses' }],
+  endpoints: [],
   violations: [{ from: 'Order', to: 'OrderService', edgeKind: 'uses', rule: 'column', message: 'Domain must not depend on Application' }],
 };
 

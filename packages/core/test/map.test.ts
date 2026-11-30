@@ -92,8 +92,8 @@ describe('map columns', () => {
 
   it('places each node in a column with its reason', () => {
     const map = build();
-    expect(map.schemaVersion).toBe(7);
-    expect(MAP_SCHEMA_VERSION).toBe(7);
+    expect(map.schemaVersion).toBe(8);
+    expect(MAP_SCHEMA_VERSION).toBe(8);
     expect(map.columns.map((c) => c.id)).toEqual(['entry', 'logic', 'data']);
     expect(byName(map, 'UsersController')).toMatchObject({ column: 'entry', columnOverridden: false });
     expect(byName(map, 'UserSupervisor').column).toBe('logic');
@@ -102,14 +102,23 @@ describe('map columns', () => {
     expect(byName(map, 'UserSupervisor').columnReason).toMatch(/^Logic: /);
   });
 
-  it('round-trips through parseArchitectureMap and rejects a schema-6 map', () => {
+  it('round-trips through parseArchitectureMap and rejects a schema-7 map', () => {
     for (const style of ['layered', 'clean', 'vertical-slices']) {
       const f = facts();
       const map = buildArchitectureMap(f, inferConventions(f, now), { style });
       expect(parseArchitectureMap(JSON.parse(JSON.stringify(map)))).toEqual(map);
     }
-    const old = { ...JSON.parse(JSON.stringify(build())), schemaVersion: 6 };
+    const old = { ...JSON.parse(JSON.stringify(build())), schemaVersion: 7 };
     expect(parseArchitectureMap(old)).toBeNull();
+  });
+
+  it('lists the endpoints of controller nodes', () => {
+    const f = facts();
+    const type = f.types.find((t) => t.name === 'UsersController')!;
+    f.endpoints = [{ kind: 'controller', typeId: type.id, method: 'Get', httpMethod: 'GET', route: 'api/users', file: type.file, line: 12 }];
+    expect(build(f).endpoints).toEqual([
+      { id: 'GET api/users', httpMethod: 'GET', route: 'api/users', typeId: type.id, method: 'Get', signature: 'Get()' },
+    ]);
   });
 
   it('applies conventions overrides and reports unknown ones', () => {

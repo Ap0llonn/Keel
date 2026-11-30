@@ -11,12 +11,13 @@ import type { Conventions } from '../conventions/schema.js';
 import { buildTypeGraph } from '../graph/buildGraph.js';
 import type { Layer } from '../layers/orderLayers.js';
 import { profileOf } from '../profiles/profileOf.js';
+import { mapEndpoints, type MapEndpoint } from './endpoints.js';
 import { detectSlices } from '../slices/detectSlices.js';
 
 export const OTHER_ROW = 'Other';
 
 /** Bump whenever map semantics change, so cached maps from older builds are re-analyzed. */
-export const MAP_SCHEMA_VERSION = 7;
+export const MAP_SCHEMA_VERSION = 8;
 
 /** A method as the map shows it: no flow, only whether one exists (flows come from the facts). */
 export type MapMethod = Omit<MethodFact, 'flow'> & { hasFlow: boolean };
@@ -73,6 +74,8 @@ export interface ArchitectureMap {
   rows: { name: string }[];
   nodes: MapNode[];
   edges: MapEdge[];
+  /** The HTTP endpoints of controllers on the map. */
+  endpoints: MapEndpoint[];
   /** Edges that break the style's dependency rules. */
   violations: Violation[];
 }
@@ -188,6 +191,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
     rows,
     nodes,
     edges,
+    endpoints: mapEndpoints(facts, included),
     violations: checkRules(style, nodes, edges),
   };
 }
