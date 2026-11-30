@@ -13,6 +13,25 @@ export function violationIndex(map: Pick<ArchitectureMap, 'violations'>): Map<st
   return index;
 }
 
+/**
+ * The violations a drawn edge stands for. Violations are keyed by real ids: a card id maps back to its real type
+ * (`realOf`, for copies of shared types), and a pair card also stands for the interface folded into it.
+ */
+export function edgeViolations(
+  index: Map<string, Violation[]>,
+  realOf: (id: string) => string,
+  interfaceOf: Map<string, { id: string }>,
+  edge: { from: string; to: string; kind: string },
+): Violation[] {
+  if (index.size === 0) return [];
+  const realIds = (id: string) => {
+    const real = realOf(id);
+    const iface = interfaceOf.get(real);
+    return iface ? [real, iface.id] : [real];
+  };
+  return realIds(edge.from).flatMap((f) => realIds(edge.to).flatMap((t) => index.get(violationKey(f, t, edge.kind)) ?? []));
+}
+
 /** The violations a type takes part in, as the source or the target. */
 export function violationsOf(map: Pick<ArchitectureMap, 'violations'>, typeId: string): Violation[] {
   return map.violations.filter((v) => v.from === typeId || v.to === typeId);

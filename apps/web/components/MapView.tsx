@@ -11,7 +11,7 @@ import { columnStackIndex, edgeHandles, HEADER_H, LANE_W, layoutMap, NODE_H, NOD
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
-import { violationIndex, violationKey } from '../lib/violations';
+import { edgeViolations, violationIndex } from '../lib/violations';
 
 /** `iface`: the interface shown on the same card (see lib/pairs). */
 /** `alsoIn`: the other rows a shared type is drawn in (see lib/shared), null when it is drawn once. */
@@ -267,15 +267,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       : neighbours.has(n.id) ? n
       : { ...n, className: 'is-dimmed' });
 
-    // Violations are keyed by real ids: a card stands for its real type (copies) and for the interface folded into it.
     const index = violationIndex(map);
-    const realIds = (id: string) => {
-      const r = real(id);
-      const iface = interfaceOf.get(r);
-      return iface ? [r, iface.id] : [r];
-    };
-    const violationsOfEdge = (e: { from: string; to: string; kind: string }) =>
-      index.size === 0 ? [] : realIds(e.from).flatMap((f) => realIds(e.to).flatMap((t) => index.get(violationKey(f, t, e.kind)) ?? []));
     const positions = new Map(layout.nodes.map((p) => [p.id, p]));
     const stack = columnStackIndex(layout.nodes);
     const edges: Edge[] = map.edges.map((e, i) => {
@@ -283,7 +275,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       const to = positions.get(e.to);
       const active = selectedId !== null && (real(e.from) === selectedId || real(e.to) === selectedId);
       const planned = e.kind === 'planned';
-      const broken = violationsOfEdge(e);
+      const broken = edgeViolations(index, real, interfaceOf, e);
       const violation = broken.length > 0;
       const text = planned && e.payload ? e.payload : e.kind === 'dispatches' && active ? 'sends' : undefined;
       const messages = broken.map((v) => v.message).join('\n');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Violation } from '@keel/core';
-import { groupByRule, violationIndex, violationKey, violationsOf } from '../lib/violations';
+import { edgeViolations, groupByRule, violationIndex, violationKey, violationsOf } from '../lib/violations';
 
 const v = (from: string, to: string, rule: Violation['rule'], edgeKind: Violation['edgeKind'] = 'uses'): Violation => ({
   from, to, edgeKind, rule, message: `${from} ${edgeKind} ${to}`,
@@ -33,5 +33,24 @@ describe('violations', () => {
     expect(groups[0]!.violations).toEqual([col, col2]);
     expect(groups[1]!.violations).toEqual([rows]);
     expect(groupByRule([rows]).map((g) => g.rule)).toEqual(['rows']);
+  });
+});
+
+describe('edgeViolations', () => {
+  const onIface = v('OrdersController', 'IOrderRepository', 'column');
+  const rowsV = v('OrderService', 'Customer', 'rows');
+  const index = violationIndex({ violations: [onIface, rowsV] });
+  const originOf = new Map([['OrderService@Orders', 'OrderService'], ['Customer@Orders', 'Customer']]);
+  const realOf = (id: string) => originOf.get(id) ?? id;
+  const interfaceOf = new Map([['OrderRepository', { id: 'IOrderRepository' }]]);
+
+  it('finds a violation on the interface folded into a pair card', () => {
+    expect(edgeViolations(index, realOf, interfaceOf, { from: 'OrdersController', to: 'OrderRepository', kind: 'uses' })).toEqual([onIface]);
+    expect(edgeViolations(index, realOf, interfaceOf, { from: 'OrdersController', to: 'OrderRepository', kind: 'inherits' })).toEqual([]);
+  });
+
+  it('finds a violation on an edge between copies of shared types', () => {
+    expect(edgeViolations(index, realOf, interfaceOf, { from: 'OrderService@Orders', to: 'Customer@Orders', kind: 'uses' })).toEqual([rowsV]);
+    expect(edgeViolations(index, realOf, interfaceOf, { from: 'Customer@Orders', to: 'OrderService@Orders', kind: 'uses' })).toEqual([]);
   });
 });
