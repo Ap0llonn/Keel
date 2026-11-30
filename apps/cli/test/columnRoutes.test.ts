@@ -3,8 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildArchitectureMap, inferConventions, type ArchitectureMap, type FactsDocument, type TypeFact } from '@slice-planner/core';
-import { writeConventions, writeFacts, writeMap } from '@slice-planner/adapters';
+import { buildArchitectureMap, inferConventions, mergeConventions, type ArchitectureMap, type FactsDocument, type TypeFact } from '@slice-planner/core';
+import { readConventions, writeConventions, writeFacts, writeMap } from '@slice-planner/adapters';
 import { AnalysisController } from '../src/server/analysisController.js';
 import { createAppServer } from '../src/server/httpServer.js';
 
@@ -117,6 +117,50 @@ describe('PUT /api/columns', () => {
     const r = await put({ typeId: 'App.OrderDto', column: 'data' }, H, emptyBase);
     expect(r.status).toBe(409);
     expect(await r.json()).toEqual({ error: 'Re-analyze once to enable moving types' });
+  });
+
+  it('keeps a move when Re-analyze starts while the move is being written', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sp-col-race-'));
+    const NOW = new Date('2026-11-29T00:00:00Z');
+    await writeFacts(root, facts);
+    await writeConventions(root, inferConventions(facts, NOW));
+    // Like analyze(): read the conventions at the start, run the slow analyzer, write them back merged.
+    const run = async () => {
+      const previous = await readConventions(root);
+      await new Promise((r) => setTimeout(r, 50));
+      const merged = mergeConventions(previous, inferConventions(facts, NOW));
+      await writeConventions(root, merged);
+      return buildArchitectureMap(facts, merged);
+    };
+    let analysis: Promise<void> | undefined;
+    let clicked = false;
+    class Racy extends AnalysisController {
+      // Re-analyze is clicked just after the move checked that no analysis runs.
+      override isRunning(): boolean {
+        const running = super.isRunning();
+        if (!clicked) {
+          clicked = true;
+          queueMicrotask(() => { analysis = this.start(); });
+        }
+        return running;
+      }
+    }
+    const c = new Racy(run, baseMap);
+    const s = await start(root, c);
+    try {
+      const r = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
+      expect(r.status).toBe(200);
+      expect(analysis).toBeDefined();
+      await analysis;
+      const written = JSON.parse(await readFile(join(root, '.planner', 'conventions.json'), 'utf8'));
+      expect(written.columns).toEqual({ 'App.OrderDto': 'data' });
+      const state = c.state();
+      expect(state.status).toBe('ready');
+      expect(node((state as { map: ArchitectureMap }).map, 'App.OrderDto')).toMatchObject({ column: 'data', columnOverridden: true });
+    } finally {
+      s.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('answers 409 while an analysis is running', async () => {

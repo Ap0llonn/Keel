@@ -6,14 +6,6 @@ import type { AnalysisController } from './analysisController.js';
 const MAX_BODY = 64 * 1024;
 const BAD_BODY = 'Body must be { typeId, column }';
 
-/** One write at a time, so concurrent moves cannot lose each other's conventions edit. */
-let chain: Promise<unknown> = Promise.resolve();
-const serialized = <T>(fn: () => Promise<T>): Promise<T> => {
-  const next = chain.then(fn, fn);
-  chain = next.catch(() => {});
-  return next;
-};
-
 async function readBody(req: IncomingMessage): Promise<string | null> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -53,8 +45,11 @@ export async function handleColumnRoute(
   }
   if (column !== null && !isColumn(column)) return json(res, 400, { error: 'column must be entry, logic, data or null' });
 
-  await serialized(async () => {
-    if (controller.isRunning()) return json(res, 409, { error: 'Analysis in progress; try again when it finishes' });
+  const busy = () => json(res, 409, { error: 'Analysis in progress; try again when it finishes' });
+  if (controller.isRunning()) return busy();
+  // Under the controller's lock: one move at a time, and a Re-analyze clicked meanwhile waits for it.
+  await controller.exclusive(async () => {
+    if (controller.isRunning()) return busy();
     const facts = await readFacts(repoRoot);
     let conventions;
     try {
