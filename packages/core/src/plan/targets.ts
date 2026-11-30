@@ -9,6 +9,8 @@ export interface Targets {
   file: string;
   interfaceFile: string | null;
   namespace: string;
+  /** The interface's namespace, which can differ from the class's (e.g. an Application-layer port). */
+  interfaceNamespace: string | null;
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -60,5 +62,6 @@ export function deriveTargets(component: PlanComponent, conventions: Conventions
     file: join(fill(placement.folderPattern), fileOf(className)),
     interfaceFile: interfaceName ? join(fill(ifacePlacement.folderPattern), fileOf(interfaceName)) : null,
     namespace: fill(placement.namespacePattern),
+    interfaceNamespace: interfaceName ? fill(ifacePlacement.namespacePattern) : null,
   };
 }

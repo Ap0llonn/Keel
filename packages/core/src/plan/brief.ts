@@ -4,14 +4,37 @@ import type { ComponentDetails, PlanDetails } from './details.js';
 const code = (s: string) => `\`${s}\``;
 const doneTag = (status: string) => (status === 'done' ? ' (done, skip)' : '');
 
-function fileEntry(
-  c: ComponentDetails, path: string, project: string, namespace: string, kind: string, name: string, exists: boolean,
-): string[] {
+const FILES_HEADING = '## Files to create or complete';
+
+/** A .NET metadata generic name (`Repository`1`) as source code writes it (`Repository<T>`). */
+export function displayTypeName(name: string): string {
+  return name.replace(/`(\d+)/g, (_, n: string) => {
+    const arity = Number(n);
+    return `<${arity === 1 ? 'T' : Array.from({ length: arity }, (_, i) => `T${i + 1}`).join(', ')}>`;
+  });
+}
+
+function fileHeader(path: string, status: string, kind: string, name: string, project: string, namespace: string, exists: boolean): string[] {
+  const lines = [`- ${code(path)}${doneTag(status)}`, `  - ${kind} ${code(name)} in project ${code(project)}, namespace ${code(namespace)}`];
+  lines.push(exists ? "  - already exists: complete it, don't recreate it" : '  - new file: create it');
+  return lines;
+}
+
+function interfaceEntry(c: ComponentDetails): string[] {
+  const t = c.targets!;
+  return [
+    ...fileHeader(t.interfaceFile!, c.status, 'interface', t.interfaceName!, t.interfaceProject ?? t.project, t.interfaceNamespace ?? t.namespace, t.interfaceExists),
+    `  - declares the public members of ${code(t.className)}, which implements it`,
+  ];
+}
+
+function classEntry(c: ComponentDetails): string[] {
+  const t = c.targets!;
   const conv = c.convention;
-  const lines = [`- ${code(path)}${doneTag(c.status)}`, `  - ${kind} ${code(name)} in project ${code(project)}, namespace ${code(namespace)}`];
-  if (exists) lines.push("  - already exists: complete it, don't recreate it");
+  const lines = fileHeader(t.file, c.status, c.kind, t.className, t.project, t.namespace, t.exists);
+  if (t.interfaceName) lines.push(`  - implements: ${code(t.interfaceName)}`);
   if (conv) {
-    if (conv.baseType) lines.push(`  - base type: ${code(conv.baseType)}`);
+    if (conv.baseType) lines.push(`  - base type: ${code(displayTypeName(conv.baseType))}`);
     if (conv.attributes.length) lines.push(`  - attributes: ${conv.attributes.map(code).join(', ')}`);
     if (conv.constructorInjection) lines.push('  - constructor injection: inject dependencies listed under Connections');
     if (conv.examples.length) lines.push(`  - imitate: ${conv.examples.map(code).join(', ')}`);
@@ -46,15 +69,12 @@ export function buildBrief(details: PlanDetails, profile: Profile): string {
     '- If the plan is wrong or incomplete, keep going where possible and say what differs in the status `note` instead of improvising silently.',
     '- Items marked "(done, skip)" are finished; leave them alone.',
     '',
-    '## Files to create', '',
+    FILES_HEADING, '',
   );
   if (!placeableNew.length) out.push('None.');
   for (const c of placeableNew) {
-    const t = c.targets!;
-    if (t.interfaceFile && t.interfaceName) {
-      out.push(...fileEntry(c, t.interfaceFile, t.project, t.namespace, 'interface', t.interfaceName, t.interfaceExists));
-    }
-    out.push(...fileEntry(c, t.file, t.project, t.namespace, c.kind, t.className, t.exists));
+    if (c.targets!.interfaceFile && c.targets!.interfaceName) out.push(...interfaceEntry(c));
+    out.push(...classEntry(c));
   }
   out.push('', '## Members', '');
   const withMembers = placeableNew.filter((c) => c.methods.length || c.properties.length);

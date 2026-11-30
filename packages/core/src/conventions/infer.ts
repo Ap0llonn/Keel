@@ -40,13 +40,25 @@ function dirname(file: string): string {
   return i < 0 ? '' : file.slice(0, i);
 }
 
+function folderPatterns(members: TypeFact[], kind: string, profile: Profile): string[] {
+  return members.map((t) =>
+    templatize(dirname(t.file).split('/'), stemOf(t.name, t.kind === 'interface', kind, profile)).join('/'));
+}
+
 function placementOf(members: TypeFact[], kind: string, profile: Profile): Placement {
   const stems = members.map((t) => stemOf(t.name, t.kind === 'interface', kind, profile));
   return {
     project: mode(members.map((t) => t.project)) ?? '',
-    folderPattern: mode(members.map((t, i) => templatize(dirname(t.file).split('/'), stems[i]!).join('/'))) ?? '',
+    folderPattern: mode(folderPatterns(members, kind, profile)) ?? '',
     namespacePattern: mode(members.map((t, i) => templatize(t.namespace.split('.'), stems[i]!).join('.'))) ?? '',
   };
+}
+
+/** Up to three member files to imitate, taken from where the convention places new files when any live there. */
+function examplesOf(members: TypeFact[], placement: Placement, kind: string, profile: Profile): string[] {
+  const folders = folderPatterns(members, kind, profile);
+  const typical = members.filter((_, i) => folders[i] === placement.folderPattern);
+  return (typical.length ? typical : members).map((t) => t.file).sort().slice(0, 3);
 }
 
 function conventionFor(
@@ -111,7 +123,7 @@ function conventionFor(
       asyncMethods: majority(publicMethods.map((mm) => mm.isAsync)),
     },
     registration,
-    examples: members.map((t) => t.file).sort().slice(0, 3),
+    examples: examplesOf(members, placement, cluster.kind, profile),
   };
 }
 
