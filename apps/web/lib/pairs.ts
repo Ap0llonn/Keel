@@ -13,9 +13,9 @@ export interface Paired<M> {
 /**
  * Hides every interface that has an implementer (a non-interface type with an "implements" link to it). A link to a
  * hidden interface goes to each implementer; the "implements" links to it, self-links and duplicates are dropped.
- * Interfaces nobody implements stay on the map.
+ * Interfaces nobody implements stay on the map, and so does one whose "implements" link is itself in violation.
  */
-export function pairInterfaces<N extends PairNode, E extends PairEdge, M extends { nodes: N[]; edges: E[] }>(map: M): Paired<M> {
+export function pairInterfaces<N extends PairNode, E extends PairEdge, M extends { nodes: N[]; edges: E[]; violations?: { to: string; edgeKind?: string }[] }>(map: M): Paired<M> {
   const byId = new Map(map.nodes.map((n) => [n.id, n]));
   const implementers = new Map<string, string[]>();
   for (const e of map.edges) {
@@ -28,7 +28,9 @@ export function pairInterfaces<N extends PairNode, E extends PairEdge, M extends
   const interfacesOf = new Map<string, N[]>();
   const classOf = new Map<string, string>();
   const hidden = new Set<string>();
-  const interfaces = map.nodes.filter((n) => n.typeKind === 'interface' && implementers.has(n.id)).sort((a, b) => a.name.localeCompare(b.name));
+  // A violation on an "implements" link would vanish with that link: keep its interface a card.
+  const violated = new Set((map.violations ?? []).filter((v) => v.edgeKind === 'implements').map((v) => v.to));
+  const interfaces = map.nodes.filter((n) => n.typeKind === 'interface' && implementers.has(n.id) && !violated.has(n.id)).sort((a, b) => a.name.localeCompare(b.name));
   for (const iface of interfaces) {
     const impls = implementers.get(iface.id)!;
     hidden.add(iface.id);

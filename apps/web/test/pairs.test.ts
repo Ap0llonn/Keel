@@ -74,4 +74,15 @@ describe('pairInterfaces', () => {
     const map = { nodes: [node({ id: 'A' })], edges: [] as MapEdge[] };
     expect(pairInterfaces(map).map).toBe(map);
   });
+
+  it('keeps an interface a card when a violation sits on its implements link', () => {
+    const m = { nodes: [node({ id: 'IRepo', typeKind: 'interface' }), node({ id: 'Repo' })], edges: [impl('Repo', 'IRepo')] };
+    expect(pairInterfaces(m).map.nodes.map((n) => n.id)).toEqual(['Repo']);
+    const v = { ...m, violations: [{ from: 'Repo', to: 'IRepo', edgeKind: 'implements' }] };
+    const p = pairInterfaces(v);
+    expect(p.map.nodes.map((n) => n.id).sort()).toEqual(['IRepo', 'Repo']);
+    expect(p.map.edges).toEqual([impl('Repo', 'IRepo')]);
+    expect(p.interfacesOf.has('Repo')).toBe(false);
+    expect(p.classOf.has('IRepo')).toBe(false);
+  });
 });
