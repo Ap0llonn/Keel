@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   connect, createSlicePlan, focusMap, mergePlansIntoMap, planMethodOnExisting, plannedNodeId, sliceSlug,
-  type EditContext, type Plan, type TypeFact,
+  plannedColumn, type ArchitectureMap, type EditContext, type MapNode, type Plan, type TypeFact,
 } from '../src/index.js';
 import { makeType } from './helpers.js';
 import { now, setup } from './planFixture.js';
@@ -262,5 +262,52 @@ describe('mergePlansIntoMap', () => {
     const pm = mergePlansIntoMap(map, [onlyExisting], conventions);
     expect(pm.plannedRows).toEqual([{ name: 'Audit', slug: 'audit' }]);
     expect(pm.rows.map((r) => r.name)).toContain('Audit');
+  });
+});
+
+describe('planned node columns', () => {
+  const withNodes = (map: ArchitectureMap, nodes: Partial<MapNode>[]): ArchitectureMap => ({
+    ...map, nodes: [...map.nodes, ...nodes.map((p, i) => ({ ...map.nodes[0]!, id: `X.${i}`, name: `X${i}`, ...p }))],
+  });
+
+  it('puts a planned Supervisor in logic', () => {
+    const { map, conventions, plan } = fixture();
+    const pm = mergePlansIntoMap(map, [plan], conventions);
+    const sup = pm.nodes.find((n) => n.name === 'OrderSupervisor')!;
+    expect(sup).toMatchObject({ column: 'logic', columnReason: 'Planned Supervisor', columnOverridden: false });
+  });
+
+  it('takes the column most existing nodes of the kind sit in, ties going to logic', () => {
+    const { map, conventions } = fixture();
+    const dto = (column: MapNode['column']): Partial<MapNode> => ({ kind: 'Widget', column });
+    expect(plannedColumn(withNodes(map, [dto('data'), dto('data'), dto('entry')]), 'Widget', conventions)).toBe('data');
+    expect(plannedColumn(withNodes(map, [dto('data'), dto('entry')]), 'Widget', conventions)).toBe('logic');
+    const plan = fixture().plan;
+    const asEntry = { ...map, nodes: map.nodes.map((n) => (n.kind === 'Dto' ? { ...n, column: 'entry' as const } : n)) };
+    expect(asEntry.nodes.some((n) => n.kind === 'Dto')).toBe(true);
+    const pm = mergePlansIntoMap(asEntry, [plan], conventions);
+    expect(pm.nodes.find((n) => n.name === 'OrderDto')!.column).toBe('entry');
+  });
+
+  it('falls back to the kind role when no node has the kind', () => {
+    const { map, conventions } = fixture();
+    const lanes = [...map.lanes, { kind: 'Gizmo', role: 'model' as const, depth: null }];
+    expect(plannedColumn({ ...map, lanes }, 'Gizmo', conventions)).toBe('logic');
+    expect(plannedColumn(map, 'Nothing', conventions)).toBe('logic');
+    const roles = [...map.lanes, { kind: 'Gate', role: 'entry' as const, depth: 0 }, { kind: 'Store', role: 'data-access' as const, depth: 3 }];
+    expect(plannedColumn({ ...map, lanes: roles }, 'Gate', conventions)).toBe('entry');
+    expect(plannedColumn({ ...map, lanes: roles }, 'Store', conventions)).toBe('data');
+  });
+
+  it('keeps the real node column when a component folds, and puts missing references in logic', () => {
+    const { map, conventions, plan } = fixture();
+    const types = ['OrdersController', 'OrderSupervisor', 'OrderRepository', 'OrderDto', 'Order'];
+    const real = reanalysed(types);
+    const pm = mergePlansIntoMap(real, [plan], conventions);
+    const repo = pm.nodes.find((n) => n.name === 'OrderRepository')!;
+    expect(repo.planned).toBeNull();
+    expect(repo.column).toBe(real.nodes.find((n) => n.id === repo.id)!.column);
+    const gone = mergePlansIntoMap({ ...map, nodes: map.nodes.filter((n) => n.id !== REPO) }, [plan], conventions);
+    expect(gone.nodes.find((n) => n.id === REPO)).toMatchObject({ missing: true, column: 'logic', columnOverridden: false });
   });
 });

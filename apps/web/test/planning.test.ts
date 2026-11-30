@@ -4,10 +4,10 @@ import { activityFor, connectOptions, connectTarget, editContextFor, inspectedPl
 import type { PlanEntry } from '../lib/planSession';
 
 const node = (id: string, row: string, typeKind: MapNode['typeKind'] = 'class'): MapNode => ({
-  id, name: id.split('.').pop()!, kind: null, lane: null, row, typeKind, file: '', methods: [], properties: [], dependencies: [],
+  id, name: id.split('.').pop()!, kind: null, lane: null, row, column: 'logic', columnReason: '', columnOverridden: false, typeKind, file: '', methods: [], properties: [], dependencies: [],
 });
 const map: ArchitectureMap = {
-  schemaVersion: 2, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], lanes: [], rows: [{ name: 'User' }],
+  schemaVersion: 4, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], lanes: [], columns: ['entry', 'logic', 'data'], rows: [{ name: 'User' }],
   nodes: [node('App.IUserRepository', 'User', 'interface'), node('App.UserRepository', 'User'), node('App.User', 'User')],
   edges: [{ from: 'App.UserRepository', to: 'App.IUserRepository', kind: 'implements' }],
 };

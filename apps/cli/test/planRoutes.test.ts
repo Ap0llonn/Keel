@@ -8,7 +8,7 @@ import { AnalysisController } from '../src/server/analysisController.js';
 import { createAppServer } from '../src/server/httpServer.js';
 
 const map: ArchitectureMap = {
-  schemaVersion: 2, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], lanes: [], rows: [], nodes: [], edges: [],
+  schemaVersion: 4, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], lanes: [], rows: [], columns: ['entry', 'logic', 'data'], nodes: [], edges: [],
 };
 const plan = (slice: string, updatedAt = 'a'): Plan => ({
   schemaVersion: 1, slice, createdAt: 'a', updatedAt, components: [], connections: [],

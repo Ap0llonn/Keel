@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildArchitectureMap, inferConventions, OTHER_ROW } from '../src/index.js';
+import { buildArchitectureMap, inferConventions, MAP_SCHEMA_VERSION, OTHER_ROW, parseArchitectureMap } from '../src/index.js';
 import { chainFacts, m } from './fixtures.js';
 import { makeType } from './helpers.js';
 
@@ -67,5 +67,38 @@ describe('buildArchitectureMap with an unknown language', () => {
     const map = buildArchitectureMap(k, inferConventions(k, now));
     expect(map.rows).toEqual(build(f).rows);
     expect(map.diagnostics.some((d) => d.startsWith('Profile: No profile for "kotlin"'))).toBe(true);
+  });
+});
+
+describe('map columns', () => {
+  const byName = (map: ReturnType<typeof build>, name: string) => map.nodes.find((n) => n.name === name)!;
+
+  it('places each node in a column with its reason', () => {
+    const map = build();
+    expect(map.schemaVersion).toBe(4);
+    expect(MAP_SCHEMA_VERSION).toBe(4);
+    expect(map.columns).toEqual(['entry', 'logic', 'data']);
+    expect(byName(map, 'UsersController')).toMatchObject({ column: 'entry', columnOverridden: false });
+    expect(byName(map, 'UserSupervisor').column).toBe('logic');
+    expect(byName(map, 'UserRepository').column).toBe('data');
+    expect(byName(map, 'Repository`1').column).toBe('data');
+    expect(byName(map, 'UserSupervisor').columnReason).toMatch(/^Logic: /);
+  });
+
+  it('round-trips through parseArchitectureMap and rejects an unknown column', () => {
+    const map = build();
+    expect(parseArchitectureMap(JSON.parse(JSON.stringify(map)))).toEqual(map);
+    const bad = JSON.parse(JSON.stringify(map));
+    bad.nodes[0].column = 'domain';
+    expect(parseArchitectureMap(bad)).toBeNull();
+  });
+
+  it('applies conventions overrides and reports unknown ones', () => {
+    const f = facts();
+    const c = inferConventions(f, now);
+    const over = buildArchitectureMap(f, { ...c, columns: { UserDto: 'data' } });
+    expect(byName(over, 'UserDto')).toMatchObject({ column: 'data', columnOverridden: true });
+    const nope = buildArchitectureMap(f, { ...c, columns: { Nope: 'data' } });
+    expect(nope.diagnostics).toContain('conventions.json: columns.Nope: no such type');
   });
 });

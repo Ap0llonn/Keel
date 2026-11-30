@@ -1,5 +1,6 @@
 import type { FactsDocument, MethodFact, TypeFact } from '../facts/schema.js';
 import { clusterTypes } from '../clustering/cluster.js';
+import { COLUMNS, placeColumns, type Column } from './columns.js';
 import type { Conventions } from '../conventions/schema.js';
 import { buildTypeGraph } from '../graph/buildGraph.js';
 import type { Layer } from '../layers/orderLayers.js';
@@ -9,7 +10,7 @@ import { detectSlices } from '../slices/detectSlices.js';
 export const OTHER_ROW = 'Other';
 
 /** Bump whenever map semantics change, so cached maps from older builds are re-analyzed. */
-export const MAP_SCHEMA_VERSION = 3;
+export const MAP_SCHEMA_VERSION = 4;
 
 export interface MapNode {
   id: string;
@@ -19,6 +20,12 @@ export interface MapNode {
   /** Lane = kind; null → the "Unassigned" column. */
   lane: string | null;
   row: string;
+  /** The map column (Entry / Logic / Data) the node sits in. */
+  column: Column;
+  /** Why the node is in that column, one line for the details panel. */
+  columnReason: string;
+  /** True when `conventions.json` set the column. */
+  columnOverridden: boolean;
   typeKind: TypeFact['kind'];
   file: string;
   methods: MethodFact[];
@@ -39,6 +46,7 @@ export interface ArchitectureMap {
   solutionPath: string;
   diagnostics: string[];
   lanes: Layer[];
+  columns: Column[];
   rows: { name: string }[];
   nodes: MapNode[];
   edges: MapEdge[];
@@ -48,6 +56,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
   const profile = profileOf(conventions);
   const graph = buildTypeGraph(facts, profile);
   const clusters = clusterTypes(facts, profile);
+  const { placements, warnings: columnWarnings } = placeColumns(facts, graph, clusters, conventions, profile);
   const slices = detectSlices(facts, clusters, conventions.layers, profile);
 
   const kindOf = new Map<string, string>();
@@ -84,12 +93,16 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
   const nodes: MapNode[] = [...included].sort().map((id) => {
     const t = graph.types.get(id)!;
     const kind = kindOf.get(id) ?? null;
+    const placed = placements.get(id)!;
     return {
       id,
       name: t.name,
       kind,
       lane: kind,
       row: rowOf.get(id) ?? OTHER_ROW,
+      column: placed.column,
+      columnReason: placed.reason,
+      columnOverridden: placed.overridden,
       typeKind: t.kind,
       file: t.file,
       methods: t.methods,
@@ -105,8 +118,9 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
     schemaVersion: MAP_SCHEMA_VERSION,
     generatedAt: conventions.generatedAt,
     solutionPath: conventions.solutionPath,
-    diagnostics: [...facts.diagnostics, ...(conventions.profile?.warnings ?? []).map((w) => `Profile: ${w}`)],
+    diagnostics: [...facts.diagnostics, ...(conventions.profile?.warnings ?? []).map((w) => `Profile: ${w}`), ...columnWarnings],
     lanes: conventions.layers,
+    columns: [...COLUMNS],
     rows,
     nodes,
     edges,

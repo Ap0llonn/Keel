@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { MethodFactSchema } from '../facts/schema.js';
 import { MAP_SCHEMA_VERSION, type ArchitectureMap } from './buildMap.js';
 
+const ColumnSchema = z.enum(['entry', 'logic', 'data']);
+
 const ArchitectureMapSchema = z.object({
   schemaVersion: z.literal(MAP_SCHEMA_VERSION),
   generatedAt: z.string(),
@@ -12,6 +14,7 @@ const ArchitectureMapSchema = z.object({
     role: z.enum(['entry', 'orchestration', 'data-access', 'model', 'other']),
     depth: z.number().nullable(),
   })),
+  columns: z.array(ColumnSchema),
   rows: z.array(z.object({ name: z.string() })),
   nodes: z.array(z.object({
     id: z.string(),
@@ -19,6 +22,9 @@ const ArchitectureMapSchema = z.object({
     kind: z.string().nullable(),
     lane: z.string().nullable(),
     row: z.string(),
+    column: ColumnSchema,
+    columnReason: z.string(),
+    columnOverridden: z.boolean(),
     typeKind: z.enum(['class', 'interface', 'record', 'struct', 'enum']),
     file: z.string(),
     methods: z.array(MethodFactSchema),

@@ -1,4 +1,5 @@
 import type { Conventions } from '../conventions/schema.js';
+import type { Column } from '../map/columns.js';
 import { OTHER_ROW, type ArchitectureMap, type MapEdge, type MapNode } from '../map/buildMap.js';
 import { sliceSlug, type Plan, type PlannedMethod, type PlanStatus } from './schema.js';
 import { deriveTargets } from './targets.js';
@@ -30,6 +31,24 @@ export interface PlanningMap extends Omit<ArchitectureMap, 'nodes' | 'edges'> {
   edges: PlanningEdge[];
   /** The rows holding a plan, by row name, including plans with no component yet. */
   plannedRows: { name: string; slug: string }[];
+}
+
+const ROLE_COLUMN: Record<string, Column> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
+
+/**
+ * The column a planned node of `kind` takes: the one most existing nodes of that kind sit in (ties go to
+ * logic), else the kind's role (entry, orchestration, data-access), else logic.
+ */
+export function plannedColumn(map: ArchitectureMap, kind: string, conventions: Conventions): Column {
+  const counts = new Map<Column, number>();
+  for (const n of map.nodes) if (n.kind === kind) counts.set(n.column, (counts.get(n.column) ?? 0) + 1);
+  if (counts.size > 0) {
+    const top = Math.max(...counts.values());
+    const winners = [...counts].filter(([, c]) => c === top).map(([col]) => col);
+    return winners.length === 1 ? winners[0]! : 'logic';
+  }
+  const role = (conventions.layers.find((l) => l.kind === kind) ?? map.lanes.find((l) => l.kind === kind))?.role;
+  return (role && ROLE_COLUMN[role]) || 'logic';
 }
 
 export const plannedNodeId = (slug: string, componentId: string): string => `plan:${slug}:${componentId}`;
@@ -122,6 +141,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
         endpoint.set(c.id, id);
         nodes.set(id, {
           id, name, kind: c.kind, lane: c.kind, row: plan.slice, typeKind: 'class',
+          column: plannedColumn(map, c.kind, conventions), columnReason: `Planned ${c.kind}`, columnOverridden: false,
           file: targets?.file ?? '', methods: [], properties: c.properties, dependencies: [],
           planned: { slug, componentId: c.id, interfaceName: targets?.interfaceName ?? null, status: c.status },
           folded: null, plannedMethodCount: c.methods.length, missing: false,
@@ -158,7 +178,8 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
       out.push(existingNode(n, acc ? pendingCount(acc.methods, n) : 0, acc?.from, acc?.folded ?? null));
     } else {
       out.push({
-        id, name: lastSegment(id), kind: null, lane: null, row: acc!.row, typeKind: 'class', file: '', methods: [],
+        id, name: lastSegment(id), kind: null, lane: null, row: acc!.row, column: 'logic', columnReason: 'Not in the map', columnOverridden: false,
+        typeKind: 'class', file: '', methods: [],
         properties: [], dependencies: [], planned: null, folded: null,
         plannedMethodCount: pendingCount(acc!.methods, undefined), missing: true,
         ...(acc!.from ? { methodsFrom: acc!.from } : {}),

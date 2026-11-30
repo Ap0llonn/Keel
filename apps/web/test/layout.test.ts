@@ -4,14 +4,15 @@ import { GAP, HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../li
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {
   return {
-    name: p.id, kind: p.lane ?? null, lane: null, row: 'User', typeKind: 'class', file: `${p.id}.cs`,
+    name: p.id, kind: p.lane ?? null, lane: null, row: 'User', column: 'logic', columnReason: '', columnOverridden: false, typeKind: 'class', file: `${p.id}.cs`,
     methods: [], properties: [], dependencies: [], ...p,
   };
 }
 
 function mapOf(nodes: MapNode[], rows = ['Product', 'User', 'Other']): ArchitectureMap {
   return {
-    schemaVersion: 2, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [],
+    schemaVersion: 4, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [],
+    columns: ['entry', 'logic', 'data'],
     lanes: [
       { kind: 'Controller', role: 'entry', depth: 0 },
       { kind: 'Supervisor', role: 'orchestration', depth: 1 },

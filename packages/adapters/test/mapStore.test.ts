@@ -6,7 +6,7 @@ import { MAP_SCHEMA_VERSION, type ArchitectureMap } from '@slice-planner/core';
 import { readMap, writeMap } from '../src/index.js';
 
 const map: ArchitectureMap = {
-  schemaVersion: MAP_SCHEMA_VERSION, generatedAt: '2026-11-29T00:00:00.000Z', solutionPath: 'A.sln', diagnostics: [],
+  schemaVersion: MAP_SCHEMA_VERSION, generatedAt: '2026-11-29T00:00:00.000Z', solutionPath: 'A.sln', diagnostics: [], columns: ['entry', 'logic', 'data'],
   lanes: [], rows: [], nodes: [], edges: [],
 };
 
