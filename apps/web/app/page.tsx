@@ -14,6 +14,7 @@ import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { StepInspector } from '../components/StepInspector';
 import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
+import { modalOpen } from '../lib/dialog';
 import { canOpenFlow, drillReducer, needsFetch, storeFlow, trailLabel, type DrillFrame, type FlowCache } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
 import { connectTarget, inspectedPlanComponent, saveIndicator } from '../lib/planning';
@@ -108,7 +109,7 @@ export default function Page() {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest('input, textarea, select, dialog')) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (modalOpen(document)) return;
       dispatch({ type: 'back' });
     };
     window.addEventListener('keydown', onKey);

@@ -11,3 +11,8 @@ export function reopenIfPending(dialog: ModalLike | null, mounted: boolean): boo
   dialog.showModal();
   return true;
 }
+
+/** Whether a modal dialog is open; non-modal panels with role="dialog" (the warnings) do not count. */
+export function modalOpen(doc: { querySelector(selectors: string): unknown }): boolean {
+  return doc.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') !== null;
+}

@@ -17,7 +17,8 @@ describe('factsStore', () => {
     expect(path).toBe(factsPath(dir));
     expect(path).toBe(join(dir, '.keel', 'facts.json'));
     expect(await readFacts(dir)).toEqual(facts);
-    expect((await readFile(path, 'utf8')).endsWith('}\n')).toBe(true);
+    // Compact: the server parses this file on every analysis; indentation only costs bytes.
+    expect(await readFile(path, 'utf8')).toBe(`${JSON.stringify(facts)}\n`);
   });
 
   it('returns null when missing or invalid', async () => {

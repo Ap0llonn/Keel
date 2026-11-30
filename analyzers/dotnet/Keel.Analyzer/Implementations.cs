@@ -90,18 +90,12 @@ public static class Implementations
                 if (type.FindImplementationForInterfaceMember(member) is IMethodSymbol impl)
                     Add(member, MostDerived(type, impl));
 
-            // The last override of each virtual chain, as seen from this type.
-            var overridden = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-            foreach (var declaring in new[] { type }.Concat(BaseTypes(type)))
-            foreach (var method in declaring.GetMembers().OfType<IMethodSymbol>().Where(m => m.IsOverride))
-            {
-                if (overridden.Contains(method.OriginalDefinition)) continue;
-                for (var ancestor = method.OverriddenMethod; ancestor is not null; ancestor = ancestor.OverriddenMethod)
-                {
-                    overridden.Add(ancestor.OriginalDefinition);
-                    Add(ancestor, method);
-                }
-            }
+            // Every virtual chain member, from the root to the last override, resolves to the body that runs on
+            // this type (the virtual root's own body when nothing overrides it).
+            foreach (var declaring in new[] { type }.Concat(BaseTypes(type)).Where(d => solutionIds.Contains(Symbols.Id(d))))
+            foreach (var method in declaring.GetMembers().OfType<IMethodSymbol>()
+                         .Where(m => m.IsVirtual || m.IsAbstract || m.IsOverride))
+                Add(method, MostDerived(type, method));
         }
 
         return new ImplementationTable(table.ToDictionary(

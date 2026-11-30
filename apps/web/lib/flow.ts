@@ -43,8 +43,16 @@ export function resolveCall(
     const options = implementations.map(openable).filter((f): f is DrillFrame => f !== null);
     return options.length > 0 ? { kind: 'choose', options } : { kind: 'none' };
   }
-  const only = implementations.length === 1 ? openable(implementations[0]!) : openable(step.target);
-  return only ? { kind: 'open', frame: only } : { kind: 'none' };
+  if (implementations.length === 1) {
+    const only = openable(implementations[0]!);
+    return only ? { kind: 'open', frame: only } : { kind: 'none' };
+  }
+  // No implementation listed for an interface call: its paired class is a guess, so it is not drillable.
+  const target = step.target;
+  if (!target || classOf.has(target.typeId)) return { kind: 'none' };
+  if (map.nodes.find((n) => n.id === target.typeId)?.typeKind === 'interface') return { kind: 'none' };
+  const direct = openable(target);
+  return direct ? { kind: 'open', frame: direct } : { kind: 'none' };
 }
 
 export type CallResolution = ReturnType<typeof resolveCall>;

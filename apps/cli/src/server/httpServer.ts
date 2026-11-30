@@ -6,6 +6,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
 import { ConventionsFileError, readConventions } from '@keel/adapters';
 import { handleColumnRoute } from './columnRoutes.js';
+import { cachedFacts } from './factsCache.js';
 import { handleFlowRoute } from './flowRoute.js';
 import { handlePlanRoute } from './planRoutes.js';
 
@@ -76,6 +77,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, root: stri
 
 export function createAppServer(o: { controller: AnalysisController; staticDir: string; repoRoot: string }): Server {
   const root = resolve(o.staticDir);
+  const facts = cachedFacts(o.repoRoot);
   return createServer((req, res) => {
     // DNS rebinding: a foreign site resolving to 127.0.0.1 still sends its own Host.
     const port = req.socket.localPort;
@@ -93,14 +95,14 @@ export function createAppServer(o: { controller: AnalysisController; staticDir: 
       return json(res, 202, o.controller.state());
     }
     if (url === '/api/columns') {
-      handleColumnRoute(req, res, { repoRoot: o.repoRoot, controller: o.controller, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
+      handleColumnRoute(req, res, { repoRoot: o.repoRoot, facts, controller: o.controller, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
         if (!res.headersSent) json(res, 500, { error: 'Internal error' });
         else res.destroy();
       });
       return;
     }
     if (url === '/api/flow') {
-      handleFlowRoute(req, res, { repoRoot: o.repoRoot, json }).catch(() => {
+      handleFlowRoute(req, res, { facts, json }).catch(() => {
         if (!res.headersSent) json(res, 500, { error: 'Internal error' });
         else res.destroy();
       });

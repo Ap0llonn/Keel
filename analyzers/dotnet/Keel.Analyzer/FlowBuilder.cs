@@ -42,6 +42,23 @@ public static partial class FlowBuilder
         return Walk(decl, c, repoRoot, solutionIds, implementations);
     }
 
+    /// <summary>
+    /// Runs <paramref name="build"/> for <paramref name="m"/>; when it throws, records a warning and returns null:
+    /// one odd body must not kill the analysis.
+    /// </summary>
+    public static FlowFact? Guarded(IMethodSymbol m, Func<FlowFact?> build, ICollection<string> diagnostics)
+    {
+        try
+        {
+            return build();
+        }
+        catch (Exception e)
+        {
+            diagnostics.Add($"Warning: no flow for {Symbols.Id(m.ContainingType)}.{Symbols.Signature(m)}: {e.Message}");
+            return null;
+        }
+    }
+
     /// <summary>The public, explicitly declared instance constructor with the most parameters.</summary>
     internal static IMethodSymbol? PrimaryConstructor(INamedTypeSymbol t) =>
         t.InstanceConstructors
@@ -67,17 +84,31 @@ public static partial class FlowBuilder
         return new FlowFact(walker.Spans, walker.Steps);
     }
 
-    /// <summary><c>x = param;</c> or <c>this.x = param;</c> where x is a field or property of the type.</summary>
+    /// <summary>
+    /// <c>x = param;</c>, <c>this.x = param;</c> or <c>x = param ?? throw ...;</c> where x is a field or property of
+    /// the type, or a guard <c>ArgumentNullException.ThrowIfNull(param);</c>.
+    /// </summary>
     private static bool IsParameterAssignment(SyntaxNode node, SemanticModel model)
     {
         if (node is ExpressionStatementSyntax statement) node = statement.Expression;
-        return node is AssignmentExpressionSyntax assignment
-               && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+        if (node is InvocationExpressionSyntax guard)
+            return model.GetSymbolInfo(guard).Symbol is IMethodSymbol { Name: "ThrowIfNull" } method
+                   && method.ContainingType.ToDisplayString() == "System.ArgumentNullException"
+                   && guard.ArgumentList.Arguments.Count == 1
+                   && IsParameter(guard.ArgumentList.Arguments[0].Expression, model);
+        if (node is not AssignmentExpressionSyntax assignment) return false;
+        var right = assignment.Right is BinaryExpressionSyntax { Right: ThrowExpressionSyntax } coalesce
+                    && coalesce.IsKind(SyntaxKind.CoalesceExpression)
+            ? coalesce.Left
+            : assignment.Right;
+        return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
                && assignment.Left is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }
                && model.GetSymbolInfo(assignment.Left).Symbol is IFieldSymbol or IPropertySymbol
-               && assignment.Right is IdentifierNameSyntax
-               && model.GetSymbolInfo(assignment.Right).Symbol is IParameterSymbol;
+               && IsParameter(right, model);
     }
+
+    private static bool IsParameter(ExpressionSyntax expression, SemanticModel model) =>
+        expression is IdentifierNameSyntax && model.GetSymbolInfo(expression).Symbol is IParameterSymbol;
 
     private sealed class Walker(
         SemanticModel model, string file, ISet<string> solutionIds,
@@ -94,7 +125,10 @@ public static partial class FlowBuilder
             switch (node)
             {
                 case BlockSyntax block:
+                    // Code runs never cross a brace (bare blocks, lock, fixed, checked, unsafe have no tag).
+                    FlushCode();
                     foreach (var statement in block.Statements) Add(statement);
+                    FlushCode();
                     break;
                 case LabeledStatementSyntax labeled:
                     Add(labeled.Statement);
@@ -163,6 +197,10 @@ public static partial class FlowBuilder
                         Nested(clause, clause.Block);
                     }
                     if (s.Finally is { } fin) Nested(fin, fin.Block);
+                    break;
+                case LocalFunctionStatementSyntax { Body: null, ExpressionBody: null } s:
+                    // extern: a declaration only.
+                    Leaf(s);
                     break;
                 case LocalFunctionStatementSyntax s:
                     // Steps sit where the local function is declared; calls to it are code.
@@ -316,7 +354,8 @@ public static partial class FlowBuilder
         }
 
         private bool IsSolutionMethod(IMethodSymbol target) =>
-            target.MethodKind == MethodKind.Ordinary && solutionIds.Contains(Symbols.Id(target.ContainingType));
+            target.MethodKind == MethodKind.Ordinary && !target.IsImplicitlyDeclared
+            && solutionIds.Contains(Symbols.Id(target.ContainingType));
 
         /// <summary>The tag a child adds when it is the body of a block, lambda or conditional branch of its parent.</summary>
         private static TagFact? ChildTag(SyntaxNode parent, SyntaxNode child) => parent switch

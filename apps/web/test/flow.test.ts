@@ -63,9 +63,11 @@ describe('resolveCall', () => {
   it('implementations take precedence over target', () =>
     expect(resolveCall(call('Svc', 'Do()', [{ typeId: 'Impl1', signature: 'Do()' }]), map, none))
       .toEqual({ kind: 'open', frame: { typeId: 'Impl1', signature: 'Do()' } }));
-  it('interface remapped via classOf', () =>
-    expect(resolveCall(call('ISvc', 'Do()'), map, new Map([['ISvc', 'Svc']])))
-      .toEqual({ kind: 'open', frame: { typeId: 'Svc', signature: 'Do()' } }));
+  it('folded interface without implementations: none, not its paired class', () =>
+    expect(resolveCall(call('ISvc', 'Do()'), map, new Map([['ISvc', 'Svc']]))).toEqual({ kind: 'none' }));
+  it('interface on the map without implementations: none', () =>
+    expect(resolveCall(call('IOpen', 'Do()'), mapOf([node({ id: 'IOpen', typeKind: 'interface', methods: [method('Do()', true)] })]), none))
+      .toEqual({ kind: 'none' }));
   it('3 implementations, only 1 on the map: choose with that one option', () =>
     expect(resolveCall(call('Abs', 'Do()', [{ typeId: 'Impl1', signature: 'Do()' }, { typeId: 'Gone1', signature: 'Do()' }, { typeId: 'Gone2', signature: 'Do()' }]), map, none))
       .toEqual({ kind: 'choose', options: [{ typeId: 'Impl1', signature: 'Do()' }] }));

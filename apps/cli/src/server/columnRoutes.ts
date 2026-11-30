@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ConventionsFileError, readConventions, readFacts, writeConventions, writeMap } from '@keel/adapters';
+import { ConventionsFileError, readConventions, writeConventions, writeMap } from '@keel/adapters';
 import { buildArchitectureMap, isColumn, type Column } from '@keel/core';
 import type { AnalysisController } from './analysisController.js';
+import type { FactsSource } from './factsCache.js';
 
 const MAX_BODY = 64 * 1024;
 const BAD_BODY = 'Body must be { typeId, column }';
@@ -23,6 +24,7 @@ export async function handleColumnRoute(
   res: ServerResponse,
   o: {
     repoRoot: string;
+    facts: FactsSource;
     controller: AnalysisController;
     json: (res: ServerResponse, status: number, body: unknown) => void;
     appHeaderOk: boolean;
@@ -50,7 +52,7 @@ export async function handleColumnRoute(
   // Under the controller's lock: one move at a time, and a Re-analyze clicked meanwhile waits for it.
   await controller.exclusive(async () => {
     if (controller.isRunning()) return busy();
-    const facts = await readFacts(repoRoot);
+    const facts = await o.facts();
     let conventions;
     try {
       conventions = await readConventions(repoRoot);
