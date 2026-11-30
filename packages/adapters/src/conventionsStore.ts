@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Conventions } from '@slice-planner/core';
 
@@ -42,6 +43,8 @@ export async function readConventions(repoRoot: string): Promise<Conventions | n
 export async function writeConventions(repoRoot: string, c: Conventions): Promise<string> {
   const path = conventionsPath(repoRoot);
   await mkdir(join(repoRoot, '.planner'), { recursive: true });
-  await writeFile(path, `${JSON.stringify(c, null, 2)}\n`, 'utf8');
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(tmp, `${JSON.stringify(c, null, 2)}\n`, 'utf8');
+  await rename(tmp, path);
   return path;
 }

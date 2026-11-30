@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readdir } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,13 @@ describe('conventionsStore', () => {
     expect(path).toBe(join(dir, '.planner', 'conventions.json'));
     expect(await readConventions(dir)).toEqual(sample);
     expect((await readFile(path, 'utf8')).endsWith('}\n')).toBe(true);
+  });
+
+  it('writes atomically, leaving no temp files', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sp-'));
+    await writeConventions(dir, sample);
+    await writeConventions(dir, sample);
+    expect((await readdir(join(dir, '.planner'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
   it('returns null when nothing was written', async () => {

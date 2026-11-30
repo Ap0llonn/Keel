@@ -16,13 +16,13 @@ export async function readMap(repoRoot: string): Promise<ArchitectureMap | null>
 export async function writeMap(repoRoot: string, map: ArchitectureMap): Promise<string> {
   const path = mapPath(repoRoot);
   await mkdir(join(repoRoot, '.planner'), { recursive: true });
-  await ensureGitignore(repoRoot);
+  await ensurePlannerGitignore(repoRoot, ['map.json']);
   await writeFile(path, `${JSON.stringify(map, null, 2)}\n`, 'utf8');
   return path;
 }
 
-/** map.json is a cache: keep it out of the user's git history (conventions.json stays tracked). */
-async function ensureGitignore(repoRoot: string) {
+/** Cache files stay out of the user's git history (conventions.json stays tracked). */
+export async function ensurePlannerGitignore(repoRoot: string, entries: string[]): Promise<void> {
   const path = join(repoRoot, '.planner', '.gitignore');
   let current = '';
   try {
@@ -30,7 +30,9 @@ async function ensureGitignore(repoRoot: string) {
   } catch {
     // absent
   }
-  if (!current.split('\n').includes('map.json')) {
-    await writeFile(path, `${current}${current && !current.endsWith('\n') ? '\n' : ''}map.json\n`, 'utf8');
+  const lines = current.split('\n');
+  const missing = entries.filter((e) => !lines.includes(e));
+  if (missing.length > 0) {
+    await writeFile(path, `${current}${current && !current.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`, 'utf8');
   }
 }
