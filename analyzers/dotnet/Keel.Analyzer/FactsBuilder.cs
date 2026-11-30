@@ -53,6 +53,7 @@ public static partial class FactsBuilder
         var solutionIds = compiled.SelectMany(c => TypeExtractor.DeclaredIds(c.Compilation)).ToHashSet();
         // Over all compilations before extracting: a project calls interfaces implemented in projects it cannot see.
         var implementations = Implementations.Collect(compiled.Select(c => c.Compilation), solutionIds);
+        var handlers = Handlers.Collect(compiled.Select(c => c.Compilation), solutionIds);
         var analyzed = compiled.Select(c => ProjectName(c.Project.Name)).ToHashSet();
         var types = new Dictionary<string, TypeFact>();
         var registrations = new List<RegistrationFact>();
@@ -72,7 +73,7 @@ public static partial class FactsBuilder
                     .Where(analyzed.Contains)
                     .Distinct()
                     .ToList()));
-            foreach (var t in TypeExtractor.Extract(project, compilation, repoRoot, solutionIds, implementations, diagnostics))
+            foreach (var t in TypeExtractor.Extract(project, compilation, repoRoot, solutionIds, implementations, diagnostics, handlers))
                 types.TryAdd(t.Id, t with { Project = name });
             registrations.AddRange(RegistrationExtractor.Extract(project, compilation, repoRoot));
             endpoints.AddRange(EndpointExtractor.Extract(project, compilation, repoRoot));

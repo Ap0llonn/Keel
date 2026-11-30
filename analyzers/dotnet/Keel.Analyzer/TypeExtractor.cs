@@ -14,11 +14,12 @@ public static class TypeExtractor
     /// </summary>
     public static IEnumerable<TypeFact> Extract(
         Project project, Compilation compilation, string repoRoot, ISet<string>? solutionTypeIds = null,
-        ImplementationTable? implementations = null, ICollection<string>? diagnostics = null)
+        ImplementationTable? implementations = null, ICollection<string>? diagnostics = null, HandlerTable? handlers = null)
     {
         diagnostics ??= new List<string>();
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         implementations ??= Implementations.Collect([compilation], solutionTypeIds ?? DeclaredIds(compilation).ToHashSet());
+        handlers ??= Handlers.Collect([compilation], solutionTypeIds ?? DeclaredIds(compilation).ToHashSet());
         foreach (var tree in compilation.SyntaxTrees)
         {
             var model = compilation.GetSemanticModel(tree);
@@ -26,7 +27,7 @@ public static class TypeExtractor
             {
                 if (model.GetDeclaredSymbol(decl) is not INamedTypeSymbol symbol) continue;
                 if (symbol.IsImplicitlyDeclared || !seen.Add(symbol)) continue;
-                yield return Build(symbol, project, compilation, repoRoot, solutionTypeIds, implementations, diagnostics);
+                yield return Build(symbol, project, compilation, repoRoot, solutionTypeIds, implementations, handlers, diagnostics);
             }
         }
     }
@@ -44,7 +45,7 @@ public static class TypeExtractor
 
     private static TypeFact Build(
         INamedTypeSymbol t, Project project, Compilation compilation, string repoRoot, ISet<string>? solutionIds,
-        ImplementationTable implementations, ICollection<string> diagnostics)
+        ImplementationTable implementations, HandlerTable handlers, ICollection<string> diagnostics)
     {
         var id = Symbols.Id(t);
         var files = t.DeclaringSyntaxReferences
@@ -66,7 +67,7 @@ public static class TypeExtractor
         var flowIds = solutionIds ?? DeclaredIds(compilation).ToHashSet();
         var methods = t.GetMembers().OfType<IMethodSymbol>()
             .Where(m => m.MethodKind == MethodKind.Ordinary && !m.IsImplicitlyDeclared)
-            .Select(m => BuildMethod(m, compilation, repoRoot, flowIds, implementations, diagnostics))
+            .Select(m => BuildMethod(m, compilation, repoRoot, flowIds, implementations, handlers, diagnostics))
             .ToList();
 
         var references = new SortedSet<string>(StringComparer.Ordinal);
@@ -120,7 +121,7 @@ public static class TypeExtractor
             // A record primary constructor carries data, not injected services.
             ConstructorDependencies: t.IsRecord ? [] : ctor?.Parameters.Select(p => Symbols.Id(p.Type)).ToList() ?? [],
             ConstructorFlow: ctor is null ? null : FlowBuilder.Guarded(ctor,
-                () => FlowBuilder.ConstructorFlow(t, compilation, repoRoot, flowIds, implementations), diagnostics),
+                () => FlowBuilder.ConstructorFlow(t, compilation, repoRoot, flowIds, implementations, handlers), diagnostics),
             Methods: methods,
             Properties: properties,
             References: references.ToList(),
@@ -152,7 +153,7 @@ public static class TypeExtractor
     }
 
     private static MethodFact BuildMethod(IMethodSymbol m, Compilation compilation, string repoRoot, ISet<string> solutionIds,
-        ImplementationTable implementations, ICollection<string> diagnostics)
+        ImplementationTable implementations, HandlerTable handlers, ICollection<string> diagnostics)
     {
         var returnsTask = m.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } rt
                           && rt.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
@@ -173,7 +174,7 @@ public static class TypeExtractor
             },
             Attributes: m.GetAttributes().Select(AttributeName).OfType<string>().ToList(),
             BodyKind: BodyKind(m),
-            Flow: FlowBuilder.Guarded(m, () => FlowBuilder.Build(m, compilation, repoRoot, solutionIds, implementations), diagnostics));
+            Flow: FlowBuilder.Guarded(m, () => FlowBuilder.Build(m, compilation, repoRoot, solutionIds, implementations, handlers), diagnostics));
     }
 
     private static string BodyKind(IMethodSymbol m)
