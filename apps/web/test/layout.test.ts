@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchitectureMap, MapColumn, MapNode, PlanningMap, PlanningNode } from '@keel/core';
-import { columnStackIndex, edgeHandles, GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
+import { chipIdsOf, chipWidth, CHIP_GAP, CHIP_H, columnStackIndex, edgeHandles, GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {
   return {
@@ -145,11 +145,21 @@ describe('layoutMap', () => {
   });
 
   it('never overlaps nodes', () => {
-    const crowd = Array.from({ length: 30 }, (_, i) => node({ id: `X${i}`, lane: i % 2 ? 'Repository' : null, row: i % 3 ? 'User' : 'Other', column: (['entry', 'logic', 'data'] as const)[i % 3] }));
-    const { nodes } = layoutMap(mapOf([...base, ...crowd]));
-    for (const a of nodes) for (const b of nodes) {
+    const crowd = Array.from({ length: 30 }, (_, i) => node({
+      id: `X${i}`, lane: i % 2 ? 'Repository' : null, row: i % 3 ? 'User' : 'Other', column: (['entry', 'logic', 'data'] as const)[i % 3],
+      ...(i % 3 === 0 ? { typeKind: 'record' } : {}),
+    }));
+    const m = mapOf([...base, ...crowd]);
+    const { nodes, chips, slots } = layoutMap(m, chipIdsOf(m.nodes, []));
+    expect(chips.length).toBeGreaterThan(0);
+    const boxes = [
+      ...nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: NODE_W, h: NODE_H })),
+      ...chips.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.width, h: CHIP_H })),
+      ...slots.map((s) => ({ id: `slot ${s.row}/${s.column}`, x: s.x, y: s.y, w: NODE_W, h: NODE_H })),
+    ];
+    for (const a of boxes) for (const b of boxes) {
       if (a === b) continue;
-      const overlap = a.x < b.x + NODE_W && b.x < a.x + NODE_W && a.y < b.y + NODE_H && b.y < a.y + NODE_H;
+      const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
       expect(overlap, `${a.id} overlaps ${b.id}`).toBe(false);
     }
   });
@@ -197,6 +207,51 @@ describe('layoutMap', () => {
     const { rows, slots } = layoutMap({ ...mapOf(base.slice(0, 4), ['Product', 'User']), plannedRows: [{ name: 'Order', slug: 'order' }] });
     expect(rows.map((r) => r.name)).toEqual(['Product', 'User', 'Order']);
     expect(slots).toHaveLength(3);
+  });
+});
+
+describe('chips', () => {
+  const dto = (id: string, row = 'User', column = 'logic') => node({ id, row, column, typeKind: 'record', lane: null });
+
+  it('chipIdsOf picks method-less non-interfaces, not violated, mapped through copies', () => {
+    const nodes = [
+      dto('UserDto'), dto('OrderStatus'), node({ id: 'IUserService', typeKind: 'interface' }),
+      node({ id: 'UserService', methods: [{ name: 'Get' } as MapNode['methods'][number]] }), dto('BadDto'), dto('UserDto@Product'),
+    ];
+    const chips = chipIdsOf(nodes, [{ from: 'BadDto', to: 'UserService' }], new Map([['UserDto@Product', 'UserDto']]));
+    expect([...chips].sort()).toEqual(['OrderStatus', 'UserDto', 'UserDto@Product']);
+  });
+
+  it('lays chips in a strip under the cell cards, not as cards', () => {
+    // `base`'s UserService has no methods, so it would itself be a chip: give it one to stay a card.
+    const service = node({ id: 'UserService', lane: 'Service', methods: [{ name: 'Get' } as MapNode['methods'][number]] });
+    const m = mapOf([...base.filter((n) => n.id !== 'UserService'), service, dto('UserDto'), dto('UserQuery')]);
+    const { nodes, chips, rows } = layoutMap(m, chipIdsOf(m.nodes, []));
+    expect(nodes.map((n) => n.id)).not.toContain('UserDto');
+    const impl = nodes.find((n) => n.id === 'UserService')!;
+    const a = chips.find((c) => c.id === 'UserDto')!;
+    const b = chips.find((c) => c.id === 'UserQuery')!;
+    expect(a).toMatchObject({ x: impl.x, y: impl.y + NODE_H + GAP, columnIndex: 1 });
+    expect(b.y).toBe(a.y);
+    expect(b.x).toBe(a.x + a.width + CHIP_GAP);
+    expect(rows.find((r) => r.name === 'User')!.height).toBe(ROW_PAD * 2 + 2 * (NODE_H + GAP) + CHIP_H);
+  });
+
+  it('gives a cell of only chips a band tall enough for them', () => {
+    const m = mapOf([dto('ADto', 'Product', 'data')], ['Product']);
+    const { chips, rows } = layoutMap(m, chipIdsOf(m.nodes, []));
+    expect(chips[0]!.y).toBe(rows[0]!.y + ROW_PAD);
+    expect(rows[0]!.height).toBe(ROW_PAD * 2 + CHIP_H);
+  });
+
+  it('caps a chip at its cell width and wraps the strip', () => {
+    expect(chipWidth('X'.repeat(200), NODE_W)).toBe(NODE_W);
+    const many = Array.from({ length: 12 }, (_, i) => dto(`Dto${i}Long`));
+    const m = mapOf(many, ['User']);
+    const { chips } = layoutMap(m, chipIdsOf(m.nodes, []));
+    const lines = new Set(chips.map((c) => c.y));
+    expect(lines.size).toBeGreaterThan(1);
+    for (const c of chips) expect(c.x + c.width).toBeLessThanOrEqual(LANE_W + (LANE_W - NODE_W) / 2 + NODE_W);
   });
 });
 

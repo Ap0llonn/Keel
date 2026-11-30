@@ -1,3 +1,4 @@
+import { displayName } from './names';
 import { plannedColumn } from '@keel/core';
 import type { ArchitectureMap, Conventions, MapNode, PlanningNode } from '@keel/core';
 
@@ -7,8 +8,35 @@ export const GAP = 14;
 export const LANE_W = 320;
 export const ROW_PAD = 28;
 export const HEADER_H = 40;
+export const CHIP_H = 22;
+export const CHIP_GAP = 6;
+
+/** Width of a data-type chip: its name, capped at `max` (the cell's inner width). */
+export function chipWidth(name: string, max: number): number {
+  return Math.min(max, 28 + 7 * displayName(name).length);
+}
+
+/**
+ * Cards drawn as chips: real (not planned, folded or missing) method-less data types that are not interfaces and are
+ * not an end of any violation. `originOf` maps a copy's id to its real id, which is what violations name.
+ */
+export function chipIdsOf(
+  nodes: (PlanningNode | MapNode)[], violations: { from: string; to: string }[], originOf?: Map<string, string>,
+): Set<string> {
+  const violated = new Set(violations.flatMap((v) => [v.from, v.to]));
+  const out = new Set<string>();
+  for (const n of nodes) {
+    const f = n as Partial<PlanningNode>;
+    if (f.planned || f.folded || f.missing) continue;
+    if (n.typeKind === 'interface' || n.methods.length > 0) continue;
+    if (violated.has(originOf?.get(n.id) ?? n.id)) continue;
+    out.add(n.id);
+  }
+  return out;
+}
 
 export interface PositionedNode { id: string; x: number; y: number; columnIndex: number; rowIndex: number }
+export interface PositionedChip { id: string; x: number; y: number; width: number; columnIndex: number; rowIndex: number }
 export interface Band { name: string; y: number; height: number }
 /** A style column: `across` cards fit side by side in its cells, so it is `width` wide. */
 export interface LayoutColumn { column: string; label: string; role: string; x: number; width: number; across: number }
@@ -39,7 +67,8 @@ export function layoutMap(
     nodes: (MapNode | PlanningNode)[];
     plannedRows?: { name: string; slug: string }[];
   },
-): { nodes: PositionedNode[]; rows: Band[]; columns: LayoutColumn[]; slots: Slot[] } {
+  chipIds: Set<string> = new Set(),
+): { nodes: PositionedNode[]; chips: PositionedChip[]; rows: Band[]; columns: LayoutColumn[]; slots: Slot[] } {
   const columns: LayoutColumn[] = map.columns.map((c) => ({ column: c.id, label: c.label, role: c.role, x: 0, width: LANE_W, across: 1 }));
   const columnIndex = new Map(columns.map((c, i) => [c.column, i]));
   const laneOrder = new Map(map.lanes.map((l, i) => [l.kind, i]));
@@ -55,14 +84,16 @@ export function layoutMap(
 
   // Group into cells (row x column): interfaces first, then lane order, then name.
   const cells = new Map<string, (MapNode | PlanningNode)[]>();
+  const chipCells = new Map<string, (MapNode | PlanningNode)[]>();
   for (const n of map.nodes) {
     // A node in a column the style does not have (should not happen) goes to the first column.
     const key = `${rowIndex.get(n.row)}:${columnIndex.get(n.column) ?? 0}`;
-    const list = cells.get(key);
+    const target = chipIds.has(n.id) ? chipCells : cells;
+    const list = target.get(key);
     if (list) list.push(n);
-    else cells.set(key, [n]);
+    else target.set(key, [n]);
   }
-  for (const list of cells.values()) {
+  for (const list of [...cells.values(), ...chipCells.values()]) {
     list.sort((a, b) =>
       Number(b.typeKind === 'interface') - Number(a.typeKind === 'interface')
       || laneRank(a.lane) - laneRank(b.lane) || a.name.localeCompare(b.name));
@@ -91,12 +122,42 @@ export function layoutMap(
     };
   };
 
+  /** Inner width of a column's cells: where the cards sit. */
+  const innerWidth = (c: number) => columns[c]!.across * NODE_W + (columns[c]!.across - 1) * GAP;
+  /** Chips of a cell, placed left to right, wrapping at the inner width. */
+  const flow = (list: (MapNode | PlanningNode)[], c: number) => {
+    const max = innerWidth(c);
+    let x = 0;
+    let line = 0;
+    const placed = list.map((n) => {
+      const width = chipWidth(n.name, max);
+      if (x > 0 && x + width > max) { x = 0; line++; }
+      const at = { id: n.id, dx: x, line, width };
+      x += width + CHIP_GAP;
+      return at;
+    });
+    return { placed, lines: list.length === 0 ? 0 : line + 1 };
+  };
+  const flows = new Map<string, ReturnType<typeof flow>>();
+  for (const [key, list] of chipCells) flows.set(key, flow(list, Number(key.split(':')[1])));
+  /** Lines of cards and slot in a cell. */
+  const cardLines = (r: number, c: number) => Math.ceil(count(r, c) / columns[c]!.across);
+  const stripTop = (r: number, c: number) => {
+    const lines = cardLines(r, c);
+    return ROW_PAD + (lines > 0 ? lines * (NODE_H + GAP) : 0);
+  };
+
   const rows: Band[] = [];
   let y = HEADER_H;
   rowNames.forEach((name, r) => {
-    let lines = 0;
-    for (let c = 0; c < columns.length; c++) lines = Math.max(lines, Math.ceil(count(r, c) / columns[c]!.across));
-    const height = Math.max(ROW_PAD * 2, ROW_PAD * 2 + lines * (NODE_H + GAP) - GAP);
+    let height = ROW_PAD * 2;
+    for (let c = 0; c < columns.length; c++) {
+      const lines = cardLines(r, c);
+      const chipLines = flows.get(`${r}:${c}`)?.lines ?? 0;
+      const cardsH = lines > 0 ? lines * (NODE_H + GAP) - GAP : 0;
+      const stripH = chipLines > 0 ? (lines > 0 ? GAP : 0) + chipLines * CHIP_H + (chipLines - 1) * CHIP_GAP : 0;
+      height = Math.max(height, ROW_PAD * 2 + cardsH + stripH);
+    }
     rows.push({ name, y, height });
     y += height;
   });
@@ -105,6 +166,15 @@ export function layoutMap(
   for (const [key, list] of cells) {
     const [r, c] = key.split(':').map(Number) as [number, number];
     list.forEach((n, i) => nodes.push({ id: n.id, ...spot(r, c, i), columnIndex: c, rowIndex: r }));
+  }
+  const chips: PositionedChip[] = [];
+  for (const [key, f] of flows) {
+    const [r, c] = key.split(':').map(Number) as [number, number];
+    const left = columns[c]!.x + (LANE_W - NODE_W) / 2;
+    const top = rows[r]!.y + stripTop(r, c);
+    for (const p of f.placed) {
+      chips.push({ id: p.id, x: left + p.dx, y: top + p.line * (CHIP_H + CHIP_GAP), width: p.width, columnIndex: c, rowIndex: r });
+    }
   }
   const slots: Slot[] = [];
   for (const [r, slug] of slugOfRow) {
@@ -115,7 +185,7 @@ export function layoutMap(
       });
     });
   }
-  return { nodes, rows, columns, slots };
+  return { nodes, chips, rows, columns, slots };
 }
 
 /**
