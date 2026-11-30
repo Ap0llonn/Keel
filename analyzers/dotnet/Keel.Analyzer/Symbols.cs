@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 namespace Keel.Analyzer;
 
-internal static class Symbols
+public static class Symbols
 {
     /// <summary>Fully-qualified metadata name without global::, generic arity kept (Repository`1).</summary>
     public static string Id(ITypeSymbol type)
@@ -16,6 +16,14 @@ internal static class Symbols
             return prefix + named.MetadataName;
         }
         return type.ToDisplayString();
+    }
+
+    /// <summary>Method key: <c>Name(T1, T2)</c>, parameter types of the original definition, minimally qualified.</summary>
+    public static string Signature(IMethodSymbol m)
+    {
+        var def = m.OriginalDefinition;
+        var types = def.Parameters.Select(p => p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
+        return $"{def.Name}({string.Join(", ", types)})";
     }
 
     public static string RelativePath(string path, string repoRoot) =>

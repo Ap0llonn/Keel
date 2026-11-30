@@ -60,9 +60,10 @@ public static class TypeExtractor
             .Select(p => new NamedType(p.Name, p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)))
             .ToList();
 
+        var flowIds = solutionIds ?? DeclaredIds(compilation).ToHashSet();
         var methods = t.GetMembers().OfType<IMethodSymbol>()
             .Where(m => m.MethodKind == MethodKind.Ordinary && !m.IsImplicitlyDeclared)
-            .Select(BuildMethod)
+            .Select(m => BuildMethod(m, compilation, repoRoot, flowIds))
             .ToList();
 
         var references = new SortedSet<string>(StringComparer.Ordinal);
@@ -115,6 +116,7 @@ public static class TypeExtractor
             Attributes: t.GetAttributes().Select(AttributeName).OfType<string>().ToList(),
             // A record primary constructor carries data, not injected services.
             ConstructorDependencies: t.IsRecord ? [] : ctor?.Parameters.Select(p => Symbols.Id(p.Type)).ToList() ?? [],
+            ConstructorFlow: null,
             Methods: methods,
             Properties: properties,
             References: references.ToList(),
@@ -145,12 +147,13 @@ public static class TypeExtractor
         return name.EndsWith("Attribute") ? name[..^"Attribute".Length] : name;
     }
 
-    private static MethodFact BuildMethod(IMethodSymbol m)
+    private static MethodFact BuildMethod(IMethodSymbol m, Compilation compilation, string repoRoot, ISet<string> solutionIds)
     {
         var returnsTask = m.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } rt
                           && rt.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
         return new MethodFact(
             Name: m.Name,
+            Signature: Symbols.Signature(m),
             ReturnType: m.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
             Parameters: m.Parameters
                 .Select(p => new NamedType(p.Name, p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)))
@@ -164,7 +167,8 @@ public static class TypeExtractor
                 _ => "protected",
             },
             Attributes: m.GetAttributes().Select(AttributeName).OfType<string>().ToList(),
-            BodyKind: BodyKind(m));
+            BodyKind: BodyKind(m),
+            Flow: FlowBuilder.Build(m, compilation, repoRoot, solutionIds));
     }
 
     private static string BodyKind(IMethodSymbol m)
