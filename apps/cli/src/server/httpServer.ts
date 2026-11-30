@@ -6,6 +6,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
 import { ConventionsFileError, readConventions } from '@keel/adapters';
 import { handleColumnRoute } from './columnRoutes.js';
+import { handleFlowRoute } from './flowRoute.js';
 import { handlePlanRoute } from './planRoutes.js';
 
 /** The UI sends this header on state-changing calls. */
@@ -93,6 +94,13 @@ export function createAppServer(o: { controller: AnalysisController; staticDir: 
     }
     if (url === '/api/columns') {
       handleColumnRoute(req, res, { repoRoot: o.repoRoot, controller: o.controller, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
+        if (!res.headersSent) json(res, 500, { error: 'Internal error' });
+        else res.destroy();
+      });
+      return;
+    }
+    if (url === '/api/flow') {
+      handleFlowRoute(req, res, { repoRoot: o.repoRoot, json }).catch(() => {
         if (!res.headersSent) json(res, 500, { error: 'Internal error' });
         else res.destroy();
       });
