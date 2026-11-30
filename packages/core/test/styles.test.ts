@@ -79,6 +79,13 @@ describe('column overrides', () => {
     expect(cleared.columns).toEqual({ layered: { OrderDto: 'entry' } });
     expect(withOverride(cleared, 'layered', 'OrderDto', null).columns).toBeUndefined();
   });
+  it('keeps both halves of a mixed flat and nested object', () => {
+    const mixed = { ...base, columns: { OrderDto: 'entry', clean: { T: 'domain' }, layered: { UserDto: 'data' } } } as never;
+    expect(overridesByStyle(mixed)).toEqual({ layered: { OrderDto: 'entry', UserDto: 'data' }, clean: { T: 'domain' } });
+    const next = withOverride(mixed, 'clean', 'U', 'application');
+    expect(next.columns).toEqual({ layered: { OrderDto: 'entry', UserDto: 'data' }, clean: { T: 'domain', U: 'application' } });
+    expect(overridesByStyle(next)).toEqual(next.columns);
+  });
 });
 
 describe('placeInStyle', () => {
@@ -98,6 +105,21 @@ describe('placeInStyle', () => {
     expect(at('User').column).toBe('domain');
     expect(at('UserRepository').column).toBe('infrastructure');
     expect(r.warnings).toEqual([]);
+  });
+
+  it('matches nothing with an empty matcher and requires every key of a multi-key matcher', () => {
+    const style = structuredClone(clean);
+    // Presentation: an empty matcher; Application: project AND namespace.
+    style.columns[0]!.place = [{}];
+    style.columns[1]!.place = [{ project: '\\.Application$', namespace: '\\.Supervisors$' }];
+    for (const c of style.columns) c.fallbackFromLayer = null;
+    const r = placeInStyle(style, types, layers, {}, ids);
+    const at = (n: string) => r.placements.get(id(n))!;
+    // UsersController matches no rule (not the empty one) and falls to the first column by default.
+    expect(at('UsersController').reason).toContain('no Clean Architecture rule matched');
+    expect(at('UserSupervisor')).toMatchObject({ column: 'application', reason: 'Application: project CleanApi.Application' });
+    // Same project, other namespace: the multi-key matcher does not match.
+    expect(at('IUserRepository').column).not.toBe('application');
   });
 
   it('falls back from the layer when no rule matches', () => {
@@ -163,6 +185,18 @@ describe('rowsInStyle', () => {
     expect(rowsInStyle(styleById('vertical-slices')!, [t], []).rows).toEqual(['Orders']);
   });
 
+  it('treats a feature folder named like a shared root as the Shared row, listed once', () => {
+    const at = (name: string, file: string) => makeType({ name, id: `App.${name}`, project: 'App', file });
+    const types = [
+      at('A', 'Features/Orders/A.cs'), at('B', 'Features/Shared/B.cs'), at('C', 'Shared/C.cs'), at('D', 'Features/common/D.cs'),
+    ];
+    const r = rowsInStyle(styleById('vertical-slices')!, types, []);
+    expect(r.rows).toEqual(['Orders', 'Shared']);
+    expect(r.rowOf.get('App.B')).toBe('Shared');
+    expect(r.rowOf.get('App.D')).toBe('Shared');
+    expect(rowsInStyle(styleById('vertical-slices')!, [types[1]!], []).rows).toEqual(['Shared']);
+  });
+
   it('uses detected slices under layered', () => {
     const { facts, slices } = setup();
     const r = rowsInStyle(styleById('layered')!, facts.types, slices);
@@ -207,6 +241,11 @@ describe('checkRules', () => {
     const nodes = [n('A', 'x', 'R1'), n('B', 'y', 'R2')];
     expect(checkRules(styleById('layered')!, nodes, [{ from: 'A', to: 'B', kind: 'uses' }])).toEqual([]);
     expect(checkRules(clean, [n('Order', 'domain')], [{ from: 'Order', to: 'Ghost', kind: 'uses' }])).toEqual([]);
+  });
+
+  it('words a dispatches edge', () => {
+    const v = checkRules(clean, [n('Order', 'domain'), n('CreateOrderHandler', 'application')], [{ from: 'Order', to: 'CreateOrderHandler', kind: 'dispatches' }]);
+    expect(v[0]!.message).toBe('Domain must not depend on Application: Order dispatches to CreateOrderHandler');
   });
 
   it('displays generic names with arity as <T>', () => {

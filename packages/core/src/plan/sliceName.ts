@@ -1,4 +1,6 @@
-import type { ArchitectureMap } from '../map/buildMap.js';
+import { OTHER_ROW, type ArchitectureMap } from '../map/buildMap.js';
+import { normalizeStem } from '../naming.js';
+import { SHARED_ROW } from '../styles/rows.js';
 import { PlanEditError } from './errors.js';
 import type { Profile } from '../profiles/schema.js';
 import { CSHARP_PROFILE } from '../profiles/schema.js';
@@ -6,7 +8,7 @@ import { isIdentifier, sliceSlug, type Plan } from './schema.js';
 
 /**
  * Throws unless `slice` can name a new plan: a valid identifier whose slug (its file name) clashes with no
- * map row and no other plan.
+ * map row and no other plan, and that would not land in the Shared or Other row.
  */
 export function assertSliceNameAvailable(
   slice: string, map: ArchitectureMap, otherPlans: Plan[], profile: Profile = CSHARP_PROFILE,
@@ -18,6 +20,8 @@ export function assertSliceNameAvailable(
   if (!/^[a-z0-9-]+$/.test(slug)) {
     throw new PlanEditError(`"${slice}" can't be used as a slice name: its file name would be "${slug}.json"; use letters and digits.`);
   }
+  const reserved = [SHARED_ROW, OTHER_ROW].find((r) => normalizeStem(r) === normalizeStem(slice));
+  if (reserved) throw new PlanEditError(`"${slice}" is reserved for ${reserved} types`);
   const row = map.rows.find((r) => sliceSlug(r.name) === slug);
   if (row) {
     throw new PlanEditError(row.name === slice

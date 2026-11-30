@@ -46,7 +46,7 @@ export async function handleStyleRoute(
     } catch (e) {
       return json(res, 500, { error: e instanceof ConventionsFileError ? e.message : 'Could not read the conventions' });
     }
-    if (!facts || !conventions) return json(res, 409, { error: 'Re-analyze once to enable moving types' });
+    if (!facts || !conventions) return json(res, 409, { error: 'Re-analyze once to enable switching styles' });
 
     const next = { ...conventions, architecture: { style: id, source: 'user-edited' as const } };
     await writeConventions(repoRoot, next);

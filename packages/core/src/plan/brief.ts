@@ -23,7 +23,13 @@ function architectureSection(details: PlanDetails): string[] {
   }
   if (rules.rowsIndependent) sentences.push('- Slices must not depend on each other; shared code goes in Shared.');
   if (sentences.length) out.push('', ...sentences);
-  if (details.violations.length) out.push('', '### Current violations', '', ...details.violations.map((v) => `- ${v.message}`));
+  if (details.violations.length) {
+    out.push(
+      '', '### Current violations', '',
+      'Do not add new violations; leave existing ones unless the plan says to fix them.', '',
+      ...details.violations.map((v) => `- ${v.message}`),
+    );
+  }
   out.push('');
   return out;
 }
@@ -77,12 +83,14 @@ export function buildBrief(details: PlanDetails, profile: Profile): string {
     out.push('## Warnings', '', ...details.warnings.map((w) => `- ${w}`), '');
   }
 
-  out.push(...architectureSection(details));
   out.push(
     '## Goal', '',
     `Implement the ${code(details.slice)} slice planned in Keel.`,
     `Repository language: ${profile.displayName} (${code(details.language)}). Solution: ${code(details.solutionPath)}.`,
     '',
+  );
+  out.push(...architectureSection(details));
+  out.push(
     '## Rules', '',
     "- Follow the example files' style exactly.",
     '- Create the listed files only where they are listed.',

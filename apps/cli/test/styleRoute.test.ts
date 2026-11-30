@@ -95,7 +95,7 @@ describe('PUT /api/style', () => {
   it('answers 409 when there are no cached facts', async () => {
     const r = await put({ style: 'clean' }, H, emptyBase);
     expect(r.status).toBe(409);
-    expect(await r.json()).toEqual({ error: 'Re-analyze once to enable moving types' });
+    expect(await r.json()).toEqual({ error: 'Re-analyze once to enable switching styles' });
   });
 
   it('answers 409 while an analysis is running', async () => {

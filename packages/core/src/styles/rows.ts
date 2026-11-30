@@ -28,9 +28,10 @@ export function rowsInStyle(style: Style, types: TypeFact[], slices: DetectedSli
     const at = folderParts.findIndex((p) => features.includes(p.toLowerCase()) || shared.includes(p.toLowerCase()));
     if (at < 0) continue;
     const seg = folderParts[at]!.toLowerCase();
-    if (features.includes(seg)) {
-      const row = folderParts[at + 1];
-      if (row === undefined) continue;
+    // A feature sub-folder named like a shared root ("Features/Shared") is the Shared row.
+    const row = features.includes(seg) ? folderParts[at + 1] : SHARED_ROW;
+    if (row === undefined) continue;
+    if (row !== SHARED_ROW && !shared.includes(row.toLowerCase())) {
       rowOf.set(t.id, row);
       folders.add(row);
     } else {
@@ -38,7 +39,7 @@ export function rowsInStyle(style: Style, types: TypeFact[], slices: DetectedSli
       sharedUsed = true;
     }
   }
-  const rows = [...folders].sort((a, b) => a.localeCompare(b));
+  const rows = [...folders].filter((r) => r !== SHARED_ROW).sort((a, b) => a.localeCompare(b));
   if (sharedUsed) rows.push(SHARED_ROW);
   return { rowOf, rows };
 }

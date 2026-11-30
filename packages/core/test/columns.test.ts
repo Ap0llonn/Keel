@@ -118,8 +118,8 @@ describe('placeColumns', () => {
   it('reports invalid and stale overrides and ignores them', () => {
     const r = place(folderAppFacts(), { OrderDto: 'domain' as LayerColumn, GoneDto: 'data' });
     expect(r.warnings).toEqual([
-      'conventions.json: columns.OrderDto: must be entry, logic or data',
-      'conventions.json: columns.GoneDto: no such type',
+      'conventions.json: columns.layered.OrderDto: must be entry, logic or data',
+      'conventions.json: columns.layered.GoneDto: no such type',
     ]);
     expect(r.placements.get('App.OrderDto')!.column).toBe('entry');
   });

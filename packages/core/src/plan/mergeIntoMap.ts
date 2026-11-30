@@ -34,6 +34,12 @@ export interface PlanningMap extends Omit<ArchitectureMap, 'nodes' | 'edges'> {
   plannedRows: { name: string; slug: string }[];
 }
 
+/** The map style's tie column: its orchestration column, else the middle one. An unknown style is treated as layered. */
+export function tieColumn(map: ArchitectureMap): string {
+  const cols = (styleById(map.style.id) ?? styleById(DEFAULT_STYLE_ID)!).columns;
+  return (cols.find((c) => c.planRoles.includes('orchestration')) ?? cols[Math.floor(cols.length / 2)]!).id;
+}
+
 /**
  * The column a planned node of `kind` takes: the one most existing nodes of that kind sit in, else the first
  * column of the map's style that takes the kind's role, else the style's tie column (the orchestration column,
@@ -42,7 +48,7 @@ export interface PlanningMap extends Omit<ArchitectureMap, 'nodes' | 'edges'> {
 export function plannedColumn(map: ArchitectureMap, kind: string, conventions: Conventions): string {
   const style = styleById(map.style.id) ?? styleById(DEFAULT_STYLE_ID)!;
   const cols = style.columns;
-  const tie = (cols.find((c) => c.planRoles.includes('orchestration')) ?? cols[Math.floor(cols.length / 2)]!).id;
+  const tie = tieColumn(map);
   const counts = new Map<string, number>();
   for (const n of map.nodes) if (n.kind === kind && n.typeKind !== 'interface') counts.set(n.column, (counts.get(n.column) ?? 0) + 1);
   if (counts.size > 0) {
@@ -188,7 +194,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
       out.push(existingNode(n, acc ? pendingCount(acc.methods, n) : 0, acc?.from, acc?.folded ?? null));
     } else {
       out.push({
-        id, name: lastSegment(id), kind: null, lane: null, row: acc!.row, column: 'logic', columnReason: 'Not in the map', columnOverridden: false,
+        id, name: lastSegment(id), kind: null, lane: null, row: acc!.row, column: tieColumn(map), columnReason: 'Not in the map', columnOverridden: false,
         typeKind: 'class', file: '', methods: [], hasConstructorFlow: false,
         properties: [], dependencies: [], planned: null, folded: null,
         plannedMethodCount: pendingCount(acc!.methods, undefined), missing: true,

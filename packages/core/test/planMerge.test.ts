@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   connect, createSlicePlan, planDetails, focusMap, mergePlansIntoMap, planMethodOnExisting, plannedNodeId, sliceSlug,
-  plannedColumn, planRow, buildArchitectureMap, inferConventions, type Conventions, type ArchitectureMap, type EditContext, type MapNode, type Plan, type TypeFact,
+  plannedColumn, planRow, tieColumn, buildArchitectureMap, inferConventions, type Conventions, type ArchitectureMap, type EditContext, type MapNode, type Plan, type TypeFact,
 } from '../src/index.js';
 import { chainFacts } from './fixtures.js';
 import { folderAppFacts } from './folderAppFixture.js';
@@ -336,6 +336,16 @@ describe('plans in an architecture style', () => {
     const noNodes = (m: ArchitectureMap): ArchitectureMap => ({ ...m, nodes: [], lanes });
     expect(plannedColumn(noNodes(clean), 'Repository', conventions)).toBe('infrastructure');
     expect(plannedColumn(noNodes(map), 'Repository', conventions)).toBe('data');
+  });
+
+  it('puts a missing reference in the style tie column', () => {
+    const { conventions, plan } = fixture();
+    const f = chainFacts();
+    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    expect(tieColumn(clean)).toBe('application');
+    expect(tieColumn({ ...bare, style: { ...bare.style, id: 'mystery' } })).toBe('logic');
+    const gone = mergePlansIntoMap({ ...clean, nodes: clean.nodes.filter((n) => n.id !== REPO) }, [plan], conventions);
+    expect(gone.nodes.find((n) => n.id === REPO)).toMatchObject({ missing: true, column: 'application' });
   });
 
   it('sends ties and unknown kinds to the style tie column', () => {

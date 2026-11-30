@@ -158,7 +158,8 @@ describe('buildBrief architecture section', () => {
     expect(brief).toContain('- Domain may depend on: nothing.');
     expect(brief).toContain('- Application may depend on: Domain.');
     expect(brief).toContain('- Application: use cases');
-    expect(at(brief, '## Architecture')).toBeLessThan(at(brief, '## Goal'));
+    expect(at(brief, '## Goal')).toBeLessThan(at(brief, '## Architecture'));
+    expect(at(brief, '## Architecture')).toBeLessThan(at(brief, '## Rules'));
   });
 
   it('lists the current violations of the plan row', () => {
@@ -168,6 +169,7 @@ describe('buildBrief architecture section', () => {
     const brief = buildBrief(withV, CSHARP_PROFILE);
     expect(brief).toContain('### Current violations');
     expect(brief).toContain('- Domain reaches Infrastructure');
+    expect(brief).toContain('### Current violations\n\nDo not add new violations; leave existing ones unless the plan says to fix them.\n\n- Domain reaches Infrastructure');
     expect(buildBrief(details, CSHARP_PROFILE)).not.toContain('### Current violations');
   });
 

@@ -2,15 +2,21 @@ import type { Conventions } from '../conventions/schema.js';
 
 const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Manual column overrides keyed by style id; the legacy flat form counts as the layered style's. */
+/**
+ * Manual column overrides keyed by style id. Legacy flat (string) entries count as the layered style's, merged
+ * with any nested `layered` object; other values are ignored.
+ */
 export function overridesByStyle(conventions: Conventions): Record<string, Record<string, string>> {
   const columns: unknown = conventions.columns;
   if (!isPlain(columns)) return {};
-  const entries = Object.entries(columns);
-  if (entries.length === 0) return {};
-  if (entries.every(([, v]) => isPlain(v))) return columns as Record<string, Record<string, string>>;
-  const flat = Object.fromEntries(entries.filter(([, v]) => typeof v === 'string')) as Record<string, string>;
-  return Object.keys(flat).length ? { layered: flat } : {};
+  const out: Record<string, Record<string, string>> = {};
+  const flat: Record<string, string> = {};
+  for (const [k, v] of Object.entries(columns)) {
+    if (typeof v === 'string') flat[k] = v;
+    else if (isPlain(v)) out[k] = v as Record<string, string>;
+  }
+  if (Object.keys(flat).length) out.layered = { ...flat, ...(out.layered ?? {}) };
+  return out;
 }
 
 /** Sets (or, with `null`, removes) one override, writing the nested form. */

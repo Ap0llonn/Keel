@@ -69,6 +69,8 @@ export function placeColumns(
   conventions: Conventions,
   profile: Profile,
   overrides: Record<string, string>,
+  /** The style the overrides are saved under, for the warnings. */
+  styleId = 'layered',
 ): { placements: Map<string, ColumnPlacement>; warnings: string[] } {
   const types = facts.types;
   const byName = (a: TypeFact, b: TypeFact) => a.name.localeCompare(b.name);
@@ -80,13 +82,13 @@ export function placeColumns(
   const isId = ([key]: [string, unknown]) => graph.types.has(key);
   for (const [key, value] of [...entries.filter(isId), ...entries.filter((e) => !isId(e))]) {
     if (!isLayerColumn(value)) {
-      warnings.push(`conventions.json: columns.${key}: must be entry, logic or data`);
+      warnings.push(`conventions.json: columns.${styleId}.${key}: must be entry, logic or data`);
       continue;
     }
     const byId = graph.types.has(key);
     const matches = byId ? [graph.types.get(key)!] : types.filter((t) => t.name === key);
     if (matches.length === 0) {
-      warnings.push(`conventions.json: columns.${key}: no such type`);
+      warnings.push(`conventions.json: columns.${styleId}.${key}: no such type`);
       continue;
     }
     const reason = `${LABEL[value]}: set in conventions.json${byId ? '' : ` (${key})`}`;

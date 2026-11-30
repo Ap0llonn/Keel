@@ -123,7 +123,7 @@ describe('map columns', () => {
     expect(byName(over, 'UserDto')).toMatchObject({ column: 'data', columnOverridden: true, columnOverrideKey: 'UserDto' });
     expect(parseArchitectureMap(JSON.parse(JSON.stringify(over)))).toEqual(over);
     const nope = buildArchitectureMap(f, { ...c, columns: { Nope: 'data' } });
-    expect(nope.diagnostics).toContain('conventions.json: columns.Nope: no such type');
+    expect(nope.diagnostics).toContain('conventions.json: columns.layered.Nope: no such type');
   });
 });
 
@@ -171,18 +171,26 @@ describe('map in an architecture style', () => {
   it('falls back to Layered for an unknown style and says so', () => {
     const f = chainFacts();
     const c = inStyle(inferConventions(f, now), 'hexagonal');
-    expect(resolveStyle(c).style.id).toBe('layered');
-    expect(resolveStyle(c).warning).toBe('conventions.json: architecture.style: no style "hexagonal"; showing Layered');
+    expect(resolveStyle(c, f).style.id).toBe('layered');
+    expect(resolveStyle(c, f).warning).toBe('conventions.json: architecture.style: no style "hexagonal"; showing Layered');
     const map = buildArchitectureMap(f, c);
     expect(map.style.id).toBe('layered');
     expect(map.diagnostics).toContain('conventions.json: architecture.style: no style "hexagonal"; showing Layered');
   });
 
-  it('uses Layered, detected, when the conventions name no style', () => {
+  it('detects the style from the facts when the conventions name none', () => {
     const f = chainFacts();
     const { architecture: _drop, ...c } = inferConventions(f, now);
-    expect(resolveStyle(c)).toEqual({ style: STYLES.find((s) => s.id === 'layered'), warning: null });
-    expect(buildArchitectureMap(f, c).style).toEqual({ id: 'layered', displayName: 'Layered', source: 'detected' });
+    expect(resolveStyle(c, f)).toEqual({ style: STYLES.find((s) => s.id === 'clean'), warning: null });
+    const map = buildArchitectureMap(f, c);
+    expect(map.style).toEqual({ id: 'clean', displayName: 'Clean Architecture', source: 'detected' });
+    expect(map.columns.map((col) => col.id)).toEqual(['presentation', 'application', 'domain', 'infrastructure']);
+  });
+
+  it('keeps the source of an explicit style', () => {
+    const f = chainFacts();
+    expect(buildArchitectureMap(f, inStyle(inferConventions(f, now), 'layered')).style.source).toBe('user-edited');
+    expect(buildArchitectureMap(f, inStyle(inferConventions(f, now), 'layered', 'detected')).style.source).toBe('detected');
   });
 
   it('says when the saved overrides belong to another style', () => {

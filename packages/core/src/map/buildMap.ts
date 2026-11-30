@@ -1,5 +1,6 @@
 import type { FactsDocument, MethodFact, TypeFact } from '../facts/schema.js';
 import { clusterTypes } from '../clustering/cluster.js';
+import { detectStyle } from '../styles/detect.js';
 import { overridesByStyle } from '../styles/overrides.js';
 import { placeInStyle } from '../styles/place.js';
 import { rowsInStyle } from '../styles/rows.js';
@@ -78,11 +79,14 @@ export interface ArchitectureMap {
   violations: Violation[];
 }
 
-/** The style the conventions choose; an absent one is Layered, an unknown one is Layered with a warning. */
-export function resolveStyle(conventions: Conventions): { style: Style; warning: string | null } {
+/**
+ * The style the conventions choose. An absent one (conventions written before styles existed) is
+ * detected from the facts; an unknown one is Layered with a warning.
+ */
+export function resolveStyle(conventions: Conventions, facts: FactsDocument): { style: Style; warning: string | null } {
   const id = conventions.architecture?.style;
   const fallback = styleById(DEFAULT_STYLE_ID)!;
-  if (id === undefined) return { style: fallback, warning: null };
+  if (id === undefined) return { style: styleById(detectStyle(facts)) ?? fallback, warning: null };
   const style = styleById(id);
   if (style) return { style, warning: null };
   return { style: fallback, warning: `conventions.json: architecture.style: no style "${id}"; showing ${fallback.displayName}` };
@@ -92,13 +96,13 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
   const profile = profileOf(conventions);
   const graph = buildTypeGraph(facts, profile);
   const clusters = clusterTypes(facts, profile);
-  const { style, warning: styleWarning } = resolveStyle(conventions);
+  const { style, warning: styleWarning } = resolveStyle(conventions, facts);
   const byStyle = overridesByStyle(conventions);
   const own = byStyle[style.id] ?? {};
   // Styles whose columns are the layer columns take their overrides in the layer placement.
   const layerStyle = style.columns.every((c) => isLayerColumn(c.id));
   const { placements: layerPlacements, warnings: columnWarnings } = placeColumns(
-    facts, graph, clusters, conventions, profile, layerStyle ? own : {},
+    facts, graph, clusters, conventions, profile, layerStyle ? own : {}, style.id,
   );
   const slices = detectSlices(facts, clusters, conventions.layers, profile);
 

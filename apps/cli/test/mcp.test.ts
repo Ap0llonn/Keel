@@ -82,8 +82,9 @@ describe('keel MCP server', () => {
     client = await connect((await makeRepo()).root);
     const r = await call(client, 'get_brief', { slug: 'order' });
     expect(r.isError).toBe(false);
-    expect(r.text).toMatch(/^## Architecture\n/);
-    expect(r.text).toContain('## Goal');
+    expect(r.text).toMatch(/^## Goal\n/);
+    expect(r.text.indexOf('## Architecture\n')).toBeGreaterThan(r.text.indexOf('## Goal'));
+    expect(r.text.indexOf('## Architecture\n')).toBeLessThan(r.text.indexOf('## Rules'));
     const p = await client.getPrompt({ name: 'implement_plan', arguments: { slug: 'order' } });
     expect(p.messages).toEqual([{ role: 'user', content: { type: 'text', text: r.text } }]);
   });
