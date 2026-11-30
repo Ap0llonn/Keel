@@ -77,14 +77,14 @@ export function spanLines(span: Span): { n: number | null; text: string }[] {
 /**
  * How a call node reads: `Type.Method` of the implementation it opens (with the interface it is called through),
  * or of the target; the implementation count when there are several; the map column of the type it lands on
- * (null when that type is not on the map).
+ * (null when that type is not on the map); whether the call goes through a mediator (dispatched).
  */
 export function callView(
   step: Step,
   resolution: CallResolution,
   map: { nodes: MapNode[] },
   classOf: Map<string, string>,
-): { label: string; via: string | null; implementations: number; column: string | null } {
+): { label: string; via: string | null; implementations: number; column: string | null; mediator: boolean } {
   const target = step.target!;
   const opened = resolution.kind === 'open' ? resolution.frame : null;
   const typeId = opened?.typeId ?? target.typeId;
@@ -96,6 +96,7 @@ export function callView(
     via: opened && opened.typeId !== target.typeId ? displayName(target.typeId) : null,
     implementations: step.implementations.length > 1 ? step.implementations.length : 0,
     column: onMap?.column ?? null,
+    mediator: step.dispatched === true,
   };
 }
 

@@ -17,7 +17,7 @@ const FIT_DEPTH = 8;
 export interface SelectedStep { id: string; step: Step; span: Span | undefined }
 
 type HeaderData = { signature: string; focused: boolean };
-type CallData = { label: string; via: string | null; implementations: number; color: string; awaited: boolean; context: Tag[]; openable: boolean };
+type CallData = { label: string; via: string | null; mediator: boolean; implementations: number; color: string; awaited: boolean; context: Tag[]; openable: boolean };
 type CodeData = { preview: string; context: Tag[]; notImplemented: boolean };
 
 const Hidden = () => (
@@ -52,6 +52,7 @@ const CallNode = memo(function CallNode({ data }: NodeProps<Node<CallData>>) {
       <div className="meta">
         {data.awaited && <span className="tag">await</span>}
         {data.via && <span className="tag">via {data.via}</span>}
+        {data.mediator && <span className="tag">via mediator</span>}
         {data.implementations > 0 && <span className="tag">{data.implementations} implementations</span>}
         <ContextTags context={data.context} />
       </div>
@@ -118,7 +119,7 @@ export function FlowView({ flows, focus, map, classOf, selectedId, onSelectStep,
         const v = callView(step, res, map, classOf);
         return { ...common, type: 'call', position: { x: n.x, y: n.y }, width: indentW, height: NODE_H,
           data: {
-            label: v.label, via: v.via, implementations: v.implementations, awaited: step.awaited, context: step.context,
+            label: v.label, via: v.via, mediator: v.mediator, implementations: v.implementations, awaited: step.awaited, context: step.context,
             color: v.column ? roleVar(roleOfColumn.get(v.column)) : 'var(--role-other)', openable: res.kind === 'open',
           } satisfies CallData };
       }

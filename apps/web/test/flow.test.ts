@@ -153,31 +153,36 @@ describe('callView', () => {
   it('implementation opened through an interface', () => {
     const s = call('Ns.IRepo', 'FindAsync(int)', [{ typeId: 'Ns.Repo', signature: 'FindAsync(int)' }]);
     expect(callView(s, resolveCall(s, map, classOf), map, classOf))
-      .toEqual({ label: 'Repo.FindAsync', via: 'IRepo', implementations: 0, column: 'data' });
+      .toEqual({ label: 'Repo.FindAsync', via: 'IRepo', implementations: 0, column: 'data', mediator: false });
   });
   it('concrete target', () => {
     const s = call('Ns.Svc', 'Do()');
     expect(callView(s, resolveCall(s, map, classOf), map, classOf))
-      .toEqual({ label: 'Svc.Do', via: null, implementations: 0, column: 'entry' });
+      .toEqual({ label: 'Svc.Do', via: null, implementations: 0, column: 'entry', mediator: false });
   });
   it('several implementations show the interface method and the count', () => {
     const s = call('Ns.IMany', 'Run()', [{ typeId: 'A', signature: 'Run()' }, { typeId: 'B', signature: 'Run()' }]);
     expect(callView(s, resolveCall(s, map, classOf), map, classOf))
-      .toEqual({ label: 'IMany.Run', via: null, implementations: 2, column: 'logic' });
+      .toEqual({ label: 'IMany.Run', via: null, implementations: 2, column: 'logic', mediator: false });
   });
   it('several implementations with one openable still show the count', () => {
     const s = call('Ns.IMany', 'Run()', [{ typeId: 'Ns.Svc', signature: 'Do()' }, { typeId: 'B', signature: 'Run()' }, { typeId: 'C', signature: 'Run()' }]);
     const res = resolveCall(s, map, classOf);
     expect(res.kind).toBe('choose');
-    expect(callView(s, res, map, classOf)).toEqual({ label: 'IMany.Run', via: null, implementations: 3, column: 'logic' });
+    expect(callView(s, res, map, classOf)).toEqual({ label: 'IMany.Run', via: null, implementations: 3, column: 'logic', mediator: false });
   });
   it('paired interface not opened takes the class column', () => {
     const s = call('Ns.IRepo', 'Gone()');
     expect(callView(s, { kind: 'none' }, map, classOf).column).toBe('data');
   });
+  it('callView marks a dispatched step as via mediator', () => {
+    const s: Step = { ...call('Ns.Svc', 'Do()'), dispatched: true };
+    expect(callView(s, resolveCall(s, map, classOf), map, classOf).mediator).toBe(true);
+    expect(callView(call('Ns.Svc', 'Do()'), { kind: 'none' }, map, classOf).mediator).toBe(false);
+  });
   it('off-map target has no column', () => {
     const s = call('Other.Thing', 'Go(string)');
-    expect(callView(s, { kind: 'none' }, map, classOf)).toEqual({ label: 'Thing.Go', via: null, implementations: 0, column: null });
+    expect(callView(s, { kind: 'none' }, map, classOf)).toEqual({ label: 'Thing.Go', via: null, implementations: 0, column: null, mediator: false });
   });
 });
 
