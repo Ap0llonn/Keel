@@ -23,6 +23,7 @@ export function mergeConventions(previous: Conventions | null, fresh: Convention
     ...fresh,
     components,
     sliceTemplate,
+    architecture: previous.architecture?.source === 'user-edited' ? previous.architecture : fresh.architecture,
     language: fresh.language,
     profile: fresh.profile,
     ...(previous.columns ? { columns: previous.columns } : {}),

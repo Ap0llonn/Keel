@@ -3,6 +3,7 @@ import type { TypeGraph } from '../graph/buildGraph.js';
 import type { Cluster } from '../clustering/cluster.js';
 import type { Conventions } from '../conventions/schema.js';
 import type { Role } from '../layers/orderLayers.js';
+import { overridesByStyle } from '../styles/overrides.js';
 import { DEFAULT_DATA_ACCESS, type Profile } from '../profiles/schema.js';
 
 export type Column = 'entry' | 'logic' | 'data';
@@ -75,7 +76,7 @@ export function placeColumns(
   const warnings: string[] = [];
 
   // 1. Overrides: id keys first, then name keys (all types of that name), whatever the key order.
-  const entries = Object.entries(conventions.columns ?? {});
+  const entries = Object.entries(overridesByStyle(conventions).layered ?? {});
   const isId = ([key]: [string, unknown]) => graph.types.has(key);
   for (const [key, value] of [...entries.filter(isId), ...entries.filter((e) => !isId(e))]) {
     if (!isColumn(value)) {

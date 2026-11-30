@@ -29,3 +29,5 @@ export * from './profiles/schema.js';
 export * from './profiles/resolve.js';
 export * from './profiles/profileOf.js';
 export * from './styles/schema.js';
+export * from './styles/detect.js';
+export * from './styles/overrides.js';

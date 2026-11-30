@@ -7,6 +7,7 @@ import { resolveProfile, type ResolvedProfile } from '../profiles/resolve.js';
 import { CSHARP_PROFILE, type Profile } from '../profiles/schema.js';
 import { isPluralStem, normalizeStem } from '../naming.js';
 import { deriveSliceTemplate, detectSlices, stemOf } from '../slices/detectSlices.js';
+import { detectStyle } from '../styles/detect.js';
 import type { ComponentConvention, Conventions, Placement } from './schema.js';
 
 /** Most common value; ties → alphabetically first (by key). */
@@ -158,6 +159,7 @@ export function inferConventions(
     solutionPath: facts.solutionPath,
     language: facts.language,
     profile: resolved,
+    architecture: { style: detectStyle(facts), source: 'detected' },
     layers,
     components: clusters
       .map((c) => conventionFor(c, layerOf.get(c.kind), types, facts, profile, entityOf))

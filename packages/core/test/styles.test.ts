@@ -38,3 +38,37 @@ describe('styles', () => {
     expect(() => parseStyle(s)).toThrow(/regular expression/);
   });
 });
+
+import { detectStyle, overridesByStyle, withOverride } from '../src/index.js';
+import { chainFacts as chainFactsX } from './fixtures.js';
+import { folderAppFacts as folderAppFactsX } from './folderAppFixture.js';
+import { makeFacts as makeFactsX, makeType as makeTypeX } from './helpers.js';
+import { inferConventions as inferX } from '../src/index.js';
+
+describe('detectStyle', () => {
+  it('detects clean, vertical-slices and the layered fallback', () => {
+    expect(detectStyle(chainFactsX())).toBe('clean');
+    expect(detectStyle(folderAppFactsX())).toBe('vertical-slices');
+    const flat = makeFactsX({ types: [makeTypeX({ name: 'A', id: 'App.A', project: 'App', file: 'A.cs' })] });
+    expect(detectStyle(flat)).toBe('layered');
+  });
+});
+
+describe('column overrides', () => {
+  const base = inferX(chainFactsX(), new Date('2026-11-29T12:00:00Z'));
+  const legacy = { ...base, columns: { OrderDto: 'entry' } } as never;
+  it('normalises legacy flat, nested and broken forms', () => {
+    expect(overridesByStyle(legacy)).toEqual({ layered: { OrderDto: 'entry' } });
+    const nested = { ...base, columns: { clean: { T: 'domain' } } } as never;
+    expect(overridesByStyle(nested)).toEqual({ clean: { T: 'domain' } });
+    expect(overridesByStyle({ ...base, columns: 'x' } as never)).toEqual({});
+    expect(overridesByStyle(base)).toEqual({});
+  });
+  it('writes the normalised form and removes keys', () => {
+    const next = withOverride(legacy, 'clean', 'T', 'domain');
+    expect(next.columns).toEqual({ layered: { OrderDto: 'entry' }, clean: { T: 'domain' } });
+    const cleared = withOverride(next, 'clean', 'T', null);
+    expect(cleared.columns).toEqual({ layered: { OrderDto: 'entry' } });
+    expect(withOverride(cleared, 'layered', 'OrderDto', null).columns).toBeUndefined();
+  });
+});
