@@ -326,7 +326,7 @@ export default function Page() {
               <div className="drill-canvas">
                 {endpoint && endpointView && expansion && fullPaired && (
                   <EndpointView
-                    endpoint={endpoint} rows={expansion.rows} empty={expansion.empty} error={rootError}
+                    endpoint={endpoint} rows={expansion.rows} empty={expansion.empty} loading={expansion.loading} error={rootError}
                     map={fullPaired.map} classOf={fullPaired.classOf} selectedId={frame ? null : step?.id ?? null}
                     onSelect={setStep} onToggleFold={toggleFold} onChoose={choose} onOpen={openFlow}
                   />

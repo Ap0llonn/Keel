@@ -56,4 +56,13 @@ describe('mapEndpoints', () => {
     const f = facts([ep({ route: 'api/x' }), ep({ route: 'api/x', line: 9 }), ep({ route: 'api/x', line: 12 })]);
     expect(mapEndpoints(f, ids).map((e) => e.id)).toEqual(['GET api/x', 'GET api/x (2)', 'GET api/x (3)']);
   });
+
+  it('numbers duplicate ids by type id, not by facts order', () => {
+    const f = makeFacts({
+      types: [makeType({ name: 'A', methods: [m('Get')] }), makeType({ name: 'B', methods: [m('Get')] })],
+      endpoints: [ep({ typeId: 'Test.B', route: 'api/x' }), ep({ typeId: 'Test.A', route: 'api/x' })],
+    });
+    const out = mapEndpoints(f, new Set(['Test.A', 'Test.B']));
+    expect(out.map((e) => [e.id, e.typeId])).toEqual([['GET api/x', 'Test.A'], ['GET api/x (2)', 'Test.B']]);
+  });
 });

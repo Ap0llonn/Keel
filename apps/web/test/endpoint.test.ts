@@ -159,4 +159,37 @@ describe('expandEndpoint', () => {
       ['root', 'entry'], ['0', 'entry'], ['1', 'entry'], ['1/0', 'logic'], ['1/0/0', 'data'], ['1/1', 'logic'], ['2', 'entry'],
     ]);
   });
+
+  it('is empty, not loading, when the root method has a body with no steps', () => {
+    const fl = { Ctrl: flows('Ctrl', { 'Get()': [] }) } as Record<string, TypeFlows>;
+    const out = expandEndpoint(root, input({ flowsOf: (t) => fl[t] }));
+    expect(out.empty).toBe(true);
+    expect(out.loading).toBe(false);
+    expect(out.missing).toEqual([]);
+    expect(out.rows).toHaveLength(1);
+  });
+
+  it('is loading while the root type is not fetched', () => {
+    const out = expandEndpoint(root, input({ flowsOf: () => undefined }));
+    expect(out.loading).toBe(true);
+    expect(out.empty).toBe(false);
+    expect(out.missing).toEqual(['Ctrl']);
+  });
+
+  it('stops expanding at maxRows and marks the call that hits the cap', () => {
+    const three = (t: string, s: string) => [call(t, s), call(t, s), call(t, s)];
+    const fan = { nodes: ['M0', 'M1', 'M2', 'M3', 'Late'].map((id) => node(id, 'logic', ['f()'])) };
+    const fl = {
+      M0: flows('M0', { 'f()': [...three('M1', 'f()'), call('Late', 'f()')] }),
+      M1: flows('M1', { 'f()': three('M2', 'f()') }),
+      M2: flows('M2', { 'f()': three('M3', 'f()') }),
+      M3: flows('M3', { 'f()': [code()] }),
+    } as Record<string, TypeFlows>;
+    const out = expandEndpoint({ typeId: 'M0', signature: 'f()' }, input({
+      map: fan, classOf: new Map(), flowsOf: (t) => fl[t], maxRows: 20,
+    }));
+    expect(out.rows.length).toBeLessThanOrEqual(21);
+    expect(out.rows.some((r) => r.state === 'limit')).toBe(true);
+    expect(out.missing).toEqual([]);
+  });
 });

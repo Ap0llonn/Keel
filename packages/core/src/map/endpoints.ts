@@ -23,7 +23,7 @@ function pickSignature(methods: MethodFact[], line: number): string {
   return methods.map((m) => m.signature).sort(ordinal)[0]!;
 }
 
-/** The endpoints whose controller is a map node, sorted by route then HTTP method, with unique ids. */
+/** The endpoints whose controller is a map node, sorted by route, HTTP method, type id, then signature, with unique ids. */
 export function mapEndpoints(facts: FactsDocument, nodeIds: Set<string>): MapEndpoint[] {
   const types = new Map(facts.types.map((t) => [t.id, t]));
   const found: Omit<MapEndpoint, 'id'>[] = [];
@@ -36,7 +36,8 @@ export function mapEndpoints(facts: FactsDocument, nodeIds: Set<string>): MapEnd
       signature: pickSignature(candidates, e.line),
     });
   }
-  found.sort((a, b) => ordinal(a.route, b.route) || ordinal(a.httpMethod, b.httpMethod));
+  found.sort((a, b) => ordinal(a.route, b.route) || ordinal(a.httpMethod, b.httpMethod)
+    || ordinal(a.typeId, b.typeId) || ordinal(a.signature, b.signature));
   const count = new Map<string, number>();
   return found.map((e) => {
     const base = `${e.httpMethod} ${e.route}`;

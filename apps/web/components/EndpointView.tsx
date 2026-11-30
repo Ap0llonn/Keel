@@ -13,6 +13,8 @@ interface Props {
   endpoint: MapEndpoint;
   rows: EndpointRow[];
   empty: boolean;
+  /** The root type's flows are still being fetched. */
+  loading: boolean;
   /** The root type's flows failed to load (shown instead of "No body to show"). */
   error?: string | null;
   /** The map as drawn (interfaces paired), which call targets resolve against. */
@@ -26,9 +28,8 @@ interface Props {
 }
 
 /** An endpoint's whole call tree in one scrolling column (see lib/endpoint expandEndpoint). */
-export function EndpointView({ endpoint, rows, empty, error, map, classOf, selectedId, onSelect, onToggleFold, onChoose, onOpen }: Props) {
+export function EndpointView({ endpoint, rows, empty, loading, error, map, classOf, selectedId, onSelect, onToggleFold, onChoose, onOpen }: Props) {
   const roleOf = (column: string | null) => roleVar(column ? map.columns.find((c) => c.id === column)?.role : null);
-  const loadingRoot = rows.length === 1 && !empty && !error;
   // Rows come depth-first, so the bars of a row are those of its open callers plus its own.
   const bars: string[][] = [];
   const open: string[] = [];
@@ -51,7 +52,7 @@ export function EndpointView({ endpoint, rows, empty, error, map, classOf, selec
         </div>
       )}
       {!error && empty && <p className="ep-empty">No body to show</p>}
-      {loadingRoot && <div className="ep-status"><div className="spinner" /></div>}
+      {loading && !error && <div className="ep-status"><div className="spinner" /></div>}
       <ul className="ep-list" role="list">
         {rows.slice(1).map((row, i) => (
           <Row
@@ -112,6 +113,7 @@ function Row({ row, map, classOf, bars, roleOf, selected, onSelect, onToggleFold
           {v.implementations > 0 && <span className="tag">{v.implementations} implementations</span>}
           {row.state === 'recursive' && <span className="tag warn">recursive</span>}
           {row.state === 'depth' && <span className="tag warn">depth limit</span>}
+          {row.state === 'limit' && <span className="tag warn">row limit</span>}
           <ContextTags context={step.context} />
         </div>
         {row.state === 'choose' && row.options && (
