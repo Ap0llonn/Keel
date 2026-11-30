@@ -3,28 +3,33 @@ import type { TypeGraph } from '../graph/buildGraph.js';
 import type { Cluster } from '../clustering/cluster.js';
 import type { Conventions } from '../conventions/schema.js';
 import type { Role } from '../layers/orderLayers.js';
-import { overridesByStyle } from '../styles/overrides.js';
 import { DEFAULT_DATA_ACCESS, type Profile } from '../profiles/schema.js';
 
-export type Column = 'entry' | 'logic' | 'data';
-export const COLUMNS: readonly Column[] = ['entry', 'logic', 'data'];
+export type LayerColumn = 'entry' | 'logic' | 'data';
+export const LAYER_COLUMNS: readonly LayerColumn[] = ['entry', 'logic', 'data'];
+/** @deprecated Use LayerColumn. */
+export type Column = LayerColumn;
+/** @deprecated Use LAYER_COLUMNS. */
+export const COLUMNS = LAYER_COLUMNS;
 
 export interface ColumnPlacement {
-  column: Column;
+  column: LayerColumn;
   reason: string;
   overridden: boolean;
   /** The `conventions.columns` key that set the column (a type id or a type name), when overridden. */
   overrideKey?: string;
 }
 
-export function isColumn(v: unknown): v is Column {
-  return typeof v === 'string' && (COLUMNS as readonly string[]).includes(v);
+export function isLayerColumn(v: unknown): v is LayerColumn {
+  return typeof v === 'string' && (LAYER_COLUMNS as readonly string[]).includes(v);
 }
+/** @deprecated Use isLayerColumn. */
+export const isColumn = isLayerColumn;
 
-const LABEL: Record<Column, string> = { entry: 'Entry', logic: 'Logic', data: 'Data' };
-const ROLE_COLUMN: Partial<Record<Role, Column>> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
+const LABEL: Record<LayerColumn, string> = { entry: 'Entry', logic: 'Logic', data: 'Data' };
+const ROLE_COLUMN: Partial<Record<Role, LayerColumn>> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
 
-const at = (column: Column, why: string): ColumnPlacement => ({ column, reason: `${LABEL[column]}: ${why}`, overridden: false });
+const at = (column: LayerColumn, why: string): ColumnPlacement => ({ column, reason: `${LABEL[column]}: ${why}`, overridden: false });
 
 const IDENT = /[A-Za-z0-9_]+/g;
 const tokenCache = new Map<string, Set<string>>();
@@ -60,7 +65,7 @@ function firstByToken<T>(items: Iterable<[T, string[]]>): Map<string, T> {
 }
 
 /**
- * The map column (Entry / Logic / Data) of every type: override, then the kind's role, then data
+ * The layer column (Entry / Logic / Data) of every type: override, then the kind's role, then data
  * types by usage, leftovers by their users, interfaces and base classes by their implementations.
  */
 export function placeColumns(
@@ -69,6 +74,7 @@ export function placeColumns(
   clusters: Cluster[],
   conventions: Conventions,
   profile: Profile,
+  overrides: Record<string, string>,
 ): { placements: Map<string, ColumnPlacement>; warnings: string[] } {
   const types = facts.types;
   const byName = (a: TypeFact, b: TypeFact) => a.name.localeCompare(b.name);
@@ -76,10 +82,10 @@ export function placeColumns(
   const warnings: string[] = [];
 
   // 1. Overrides: id keys first, then name keys (all types of that name), whatever the key order.
-  const entries = Object.entries(overridesByStyle(conventions).layered ?? {});
+  const entries = Object.entries(overrides);
   const isId = ([key]: [string, unknown]) => graph.types.has(key);
   for (const [key, value] of [...entries.filter(isId), ...entries.filter((e) => !isId(e))]) {
-    if (!isColumn(value)) {
+    if (!isLayerColumn(value)) {
       warnings.push(`conventions.json: columns.${key}: must be entry, logic or data`);
       continue;
     }

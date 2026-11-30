@@ -1,12 +1,9 @@
 import { z } from 'zod';
 import type { Role } from '../layers/orderLayers.js';
-import type { Column } from '../map/columns.js';
+import type { LayerColumn } from '../map/columns.js';
 import cleanData from './clean.json' with { type: 'json' };
 import verticalSlicesData from './vertical-slices.json' with { type: 'json' };
 import layeredData from './layered.json' with { type: 'json' };
-
-/** The three columns the layered placement computes. */
-export type LayerColumn = Column;
 
 const regex = z.string().refine(
   (s) => {

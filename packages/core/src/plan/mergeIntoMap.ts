@@ -1,5 +1,5 @@
 import type { Conventions } from '../conventions/schema.js';
-import type { Column } from '../map/columns.js';
+import type { LayerColumn } from '../map/columns.js';
 import { OTHER_ROW, type ArchitectureMap, type MapEdge, type MapNode } from '../map/buildMap.js';
 import { sliceSlug, type Plan, type PlannedMethod, type PlanStatus } from './schema.js';
 import { deriveTargets } from './targets.js';
@@ -33,14 +33,14 @@ export interface PlanningMap extends Omit<ArchitectureMap, 'nodes' | 'edges'> {
   plannedRows: { name: string; slug: string }[];
 }
 
-const ROLE_COLUMN: Record<string, Column> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
+const ROLE_COLUMN: Record<string, LayerColumn> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
 
 /**
  * The column a planned node of `kind` takes: the one most existing nodes of that kind sit in (ties go to
  * logic), else the kind's role (entry, orchestration, data-access), else logic.
  */
-export function plannedColumn(map: ArchitectureMap, kind: string, conventions: Conventions): Column {
-  const counts = new Map<Column, number>();
+export function plannedColumn(map: ArchitectureMap, kind: string, conventions: Conventions): LayerColumn {
+  const counts = new Map<LayerColumn, number>();
   for (const n of map.nodes) if (n.kind === kind) counts.set(n.column, (counts.get(n.column) ?? 0) + 1);
   if (counts.size > 0) {
     const top = Math.max(...counts.values());

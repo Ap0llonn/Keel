@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { buildTypeGraph, clusterTypes, CSHARP_PROFILE, inferConventions, placeColumns, type ColumnPlacement } from '../src/index.js';
+import { placeInStyle } from '../src/styles/place.js';
+import { chainFacts, chainTypes } from './fixtures.js';
+import { makeType } from './helpers.js';
 import { STYLES, DEFAULT_STYLE_ID, styleById, parseStyle } from '../src/styles/schema.js';
 
 describe('styles', () => {
@@ -70,5 +74,56 @@ describe('column overrides', () => {
     const cleared = withOverride(next, 'clean', 'T', null);
     expect(cleared.columns).toEqual({ layered: { OrderDto: 'entry' } });
     expect(withOverride(cleared, 'layered', 'OrderDto', null).columns).toBeUndefined();
+  });
+});
+
+describe('placeInStyle', () => {
+  const layerOf = (column: ColumnPlacement['column']): ColumnPlacement => ({ column, reason: `${column}: test`, overridden: false });
+  const types = chainTypes();
+  const ids = new Set(types.map((t) => t.id));
+  const layers = new Map(types.map((t) => [t.id, layerOf('logic')]));
+  const clean = styleById('clean')!;
+  const id = (name: string) => types.find((t) => t.name === name)!.id;
+
+  it('places by project in Clean columns', () => {
+    const r = placeInStyle(clean, types, layers, {}, ids);
+    const at = (n: string) => r.placements.get(id(n))!;
+    expect(at('UsersController')).toMatchObject({ column: 'presentation', reason: 'Presentation: project CleanApi.Api', overridden: false });
+    expect(at('UserSupervisor').column).toBe('application');
+    expect(at('IUserRepository').column).toBe('application');
+    expect(at('User').column).toBe('domain');
+    expect(at('UserRepository').column).toBe('infrastructure');
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('falls back from the layer when no rule matches', () => {
+    const tool = makeType({ name: 'Tool', id: 'CleanApi.Tools.Tool', namespace: 'CleanApi.Tools', project: 'CleanApi.Tools', file: 'Tool.cs' });
+    const r = placeInStyle(clean, [tool], new Map([[tool.id, layerOf('logic')]]), {}, new Set([tool.id]));
+    expect(r.placements.get(tool.id)!.column).toBe('application');
+    expect(r.placements.get(tool.id)!.reason).toContain('no Clean Architecture rule matched');
+  });
+
+  it('applies overrides by id and by name, and ignores unknown columns with a warning', () => {
+    const user = id('User');
+    expect(placeInStyle(clean, types, layers, { [user]: 'infrastructure' }, ids).placements.get(user)).toMatchObject({
+      column: 'infrastructure', overridden: true, overrideKey: user,
+    });
+    const byName = placeInStyle(clean, types, layers, { User: 'infrastructure' }, ids).placements.get(user)!;
+    expect(byName).toMatchObject({ column: 'infrastructure', overridden: true, overrideKey: 'User' });
+    expect(byName.reason).toBe('Infrastructure: set in conventions.json (User)');
+    const bad = placeInStyle(clean, types, layers, { User: 'data' }, ids);
+    expect(bad.placements.get(user)!.column).toBe('domain');
+    expect(bad.warnings.join()).toContain('data is not a column of Clean Architecture');
+  });
+
+  it('mirrors the layer placement under layered', () => {
+    const facts = chainFacts();
+    const conventions = inferConventions(facts, new Date('2026-11-29T00:00:00Z'));
+    const layer = placeColumns(facts, buildTypeGraph(facts, CSHARP_PROFILE), clusterTypes(facts, CSHARP_PROFILE), conventions, CSHARP_PROFILE, { User: 'data' });
+    const r = placeInStyle(styleById('layered')!, facts.types, layer.placements, { User: 'data' }, new Set(facts.types.map((t) => t.id)));
+    for (const t of facts.types) {
+      expect(r.placements.get(t.id)).toEqual(layer.placements.get(t.id));
+    }
+    expect(r.placements.get(id('User'))!.overridden).toBe(true);
   });
 });

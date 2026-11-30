@@ -1,6 +1,7 @@
 import type { FactsDocument, MethodFact, TypeFact } from '../facts/schema.js';
 import { clusterTypes } from '../clustering/cluster.js';
-import { COLUMNS, placeColumns, type Column } from './columns.js';
+import { overridesByStyle } from '../styles/overrides.js';
+import { LAYER_COLUMNS, placeColumns, type LayerColumn } from './columns.js';
 import type { Conventions } from '../conventions/schema.js';
 import { buildTypeGraph } from '../graph/buildGraph.js';
 import type { Layer } from '../layers/orderLayers.js';
@@ -24,7 +25,7 @@ export interface MapNode {
   lane: string | null;
   row: string;
   /** The map column (Entry / Logic / Data) the node sits in. */
-  column: Column;
+  column: LayerColumn;
   /** Why the node is in that column, one line for the details panel. */
   columnReason: string;
   /** True when `conventions.json` set the column. */
@@ -53,7 +54,7 @@ export interface ArchitectureMap {
   solutionPath: string;
   diagnostics: string[];
   lanes: Layer[];
-  columns: Column[];
+  columns: LayerColumn[];
   rows: { name: string }[];
   nodes: MapNode[];
   edges: MapEdge[];
@@ -63,7 +64,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
   const profile = profileOf(conventions);
   const graph = buildTypeGraph(facts, profile);
   const clusters = clusterTypes(facts, profile);
-  const { placements, warnings: columnWarnings } = placeColumns(facts, graph, clusters, conventions, profile);
+  const { placements, warnings: columnWarnings } = placeColumns(facts, graph, clusters, conventions, profile, overridesByStyle(conventions).layered ?? {});
   const slices = detectSlices(facts, clusters, conventions.layers, profile);
 
   const kindOf = new Map<string, string>();
@@ -129,7 +130,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
     solutionPath: conventions.solutionPath,
     diagnostics: [...facts.diagnostics, ...(conventions.profile?.warnings ?? []).map((w) => `Profile: ${w}`), ...columnWarnings],
     lanes: conventions.layers,
-    columns: [...COLUMNS],
+    columns: [...LAYER_COLUMNS],
     rows,
     nodes,
     edges,
