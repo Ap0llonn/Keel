@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addComponent, connect, plannedNodeId, sliceSlug, type ArchitectureMap, type MapState, type Plan,
 } from '@slice-planner/core';
@@ -11,6 +11,7 @@ import { MapView } from '../components/MapView';
 import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { fetchMap, requestAnalyze } from '../lib/api';
+import { pairInterfaces } from '../lib/pairs';
 import { connectTarget, inspectedPlanComponent, saveIndicator } from '../lib/planning';
 import { planningBlockedReason } from '../lib/profile';
 import { usePlanning } from '../lib/usePlanning';
@@ -64,6 +65,8 @@ export default function Page() {
   const session = usePlans();
   const planning = usePlanning(map, session);
   const { shownMap, planSlug } = planning;
+  // An interface with a single implementation shares its class's card; selecting it inspects the class.
+  const paired = useMemo(() => (shownMap ? pairInterfaces(shownMap) : null), [shownMap]);
   const selected = shownMap && selectedId ? shownMap.nodes.find((n) => n.id === selectedId) ?? null : null;
 
   // A re-analysis, a removed component or focus mode can hide the selected node; drop the stale
@@ -72,7 +75,8 @@ export default function Page() {
     if (shownMap && selectedId && !shownMap.nodes.some((n) => n.id === selectedId)) setSelectedId(null);
   }, [shownMap, selectedId]);
 
-  const select = (id: string | null) => {
+  const select = (picked: string | null) => {
+    const id = picked && paired ? (paired.classOf.get(picked) ?? picked) : picked;
     setSelectedId(id);
     setPlanPanel(false);
     const found = id ? shownMap?.nodes.find((n) => n.id === id) : undefined;
@@ -181,7 +185,7 @@ export default function Page() {
           {map && shownMap && (
             <>
               <MapView
-                map={shownMap} selectedId={selectedId} onSelect={select}
+                map={paired!.map} interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
                 onAddComponent={addToRow} onConnect={connectNodes}
                 fitKey={planning.focused ? `focus:${planSlug}` : 'all'}
               />
@@ -208,7 +212,7 @@ export default function Page() {
         </div>
         {map && shownMap && selected && !selectedPlanned && (
           <Inspector
-            key={selected.id} map={shownMap} node={selected} onSelect={select} onClose={() => setSelectedId(null)}
+            key={selected.id} map={shownMap} node={selected} iface={paired?.interfaceOf.get(selected.id) ?? null} onSelect={select} onClose={() => setSelectedId(null)}
             onMapState={setState} onReanalyze={analyze}
             planning={{ map, plans: planning.plans, planSlug, run: planning.run }}
           />

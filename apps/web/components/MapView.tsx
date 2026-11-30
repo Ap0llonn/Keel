@@ -7,12 +7,13 @@ import {
 import { createPortal } from 'react-dom';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PlanStatus, PlanningMap, PlanningNode } from '@slice-planner/core';
-import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W } from '../lib/layout';
+import { columnStackIndex, edgeHandles, HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W } from '../lib/layout';
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
 
-type TypeData = { node: PlanningNode; role: string; slice: string | null };
+/** `iface`: the interface shown on the same card (see lib/pairs). */
+type TypeData = { node: PlanningNode; role: string; slice: string | null; iface: PlanningNode | null };
 type BandData = { name: string; width: number; height: number; alt: boolean; planned: boolean };
 type ColumnData = { name: string; role: string };
 type SlotData = { slug: string; row: string; kinds: string[]; role: string };
@@ -25,10 +26,10 @@ const AddContext = createContext<(slug: string, kind: string) => void>(() => {})
  * untouched nodes, so their memoized TypeNode does not re-render.
  */
 const typeDataCache = new WeakMap<TypeData['node'], TypeData>();
-function typeDataOf(node: TypeData['node'], role: string, slice: string | null): TypeData {
+function typeDataOf(node: TypeData['node'], role: string, slice: string | null, iface: PlanningNode | null): TypeData {
   const hit = typeDataCache.get(node);
-  if (hit && hit.role === role && hit.slice === slice) return hit;
-  const data: TypeData = { node, role, slice };
+  if (hit && hit.role === role && hit.slice === slice && hit.iface === iface) return hit;
+  const data: TypeData = { node, role, slice, iface };
   typeDataCache.set(node, data);
   return data;
 }
@@ -38,16 +39,24 @@ function StatusChip({ status }: { status: PlanStatus }) {
 }
 
 const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
-  const { node, role, slice } = data;
+  const { node, role, slice, iface } = data;
   const stubs = node.methods.filter((m) => m.bodyKind === 'notImplemented').length;
   // Selection/dimming come from the wrapper's className so this stays memoized on clicks.
   const cls = ['type-node', node.typeKind === 'interface' && 'interface', node.planned && 'planned', node.missing && 'missing']
     .filter(Boolean).join(' ');
-  const name = node.planned?.interfaceName ? `${node.planned.interfaceName} / ${node.name}` : displayName(node.name);
+  const name = node.planned?.interfaceName ? `${node.planned.interfaceName} / ${node.name}`
+    : iface ? `${displayName(iface.name)} / ${displayName(node.name)}`
+    : displayName(node.name);
   return (
     <div className={cls} style={{ ['--node-color' as string]: roleVar(role) }} title={node.planned ? name : node.id}>
       {/* The whole node is a drop target, so a connection can end anywhere on it. */}
-      <Handle type="target" position={Position.Left} className="drop-target" isConnectableStart={false} />
+      <Handle id="t-left" type="target" position={Position.Left} className="drop-target" isConnectableStart={false} />
+      {/* Links between cards of one column join top and bottom (lib/layout edgeHandles). */}
+      <Handle id="t-top" type="target" position={Position.Top} isConnectable={false} />
+      <Handle id="t-bottom" type="target" position={Position.Bottom} isConnectable={false} />
+      <Handle id="t-right" type="target" position={Position.Right} isConnectable={false} />
+      <Handle id="s-top" type="source" position={Position.Top} isConnectable={false} />
+      <Handle id="s-bottom" type="source" position={Position.Bottom} isConnectable={false} />
       <div className="name">{name}</div>
       <div className="meta">
         <span className="tag kind">{node.kind ?? 'Unassigned'}</span>
@@ -70,7 +79,7 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
         )}
       </div>
       <Handle
-        type="source" position={Position.Right} isConnectable={node.planned !== null}
+        id="s-right" type="source" position={Position.Right} isConnectable={node.planned !== null}
         className={node.planned ? 'connect-handle' : undefined}
         title={node.planned ? 'Drag to another component to connect' : undefined}
       />
@@ -171,7 +180,10 @@ function FitOnChange({ fitKey }: { fitKey: string }) {
 }
 
 interface Props {
+  /** The map as drawn, interfaces already paired (lib/pairs). */
   map: PlanningMap;
+  /** Class id → the interface shown on its card. */
+  interfaceOf: Map<string, PlanningNode>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onAddComponent: (slug: string, kind: string) => void;
@@ -180,7 +192,7 @@ interface Props {
   fitKey: string;
 }
 
-export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, fitKey }: Props) {
+export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, fitKey }: Props) {
   const layout = useMemo(() => layoutMap(map), [map]);
 
   // Built once per map; selection only swaps classNames below, so node data stays referentially stable.
@@ -206,7 +218,10 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
       const node = byId.get(p.id)!;
       return {
         id: p.id, type: 'type', position: { x: p.x, y: p.y },
-        data: typeDataOf(node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other', node.folded ? (sliceNames.get(node.folded.slug) ?? node.folded.slug) : null),
+        data: typeDataOf(
+          node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other',
+          node.folded ? (sliceNames.get(node.folded.slug) ?? node.folded.slug) : null, interfaceOf.get(p.id) ?? null,
+        ),
         width: NODE_W, height: NODE_H, draggable: false,
       };
     });
@@ -216,7 +231,7 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
       width: NODE_W, height: NODE_H, selectable: false, draggable: false, focusable: false, connectable: false,
     }));
     return [...background, ...typeNodes, ...slots];
-  }, [map, layout]);
+  }, [map, layout, interfaceOf]);
 
   const { nodes, edges } = useMemo(() => {
     const neighbours = new Set<string>();
@@ -233,13 +248,18 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
       : neighbours.has(n.id) ? n
       : { ...n, className: 'is-dimmed' });
 
+    const positions = new Map(layout.nodes.map((p) => [p.id, p]));
+    const stack = columnStackIndex(layout.nodes);
     const edges: Edge[] = map.edges.map((e, i) => {
+      const from = positions.get(e.from);
+      const to = positions.get(e.to);
       const active = selectedId !== null && (e.from === selectedId || e.to === selectedId);
       const planned = e.kind === 'planned';
       return {
         id: `${e.from}>${e.to}>${e.kind}>${i}`,
         source: e.from,
         target: e.to,
+        ...(from && to ? edgeHandles(from, to, Math.abs(stack.get(e.from)! - stack.get(e.to)!) === 1) : {}),
         type: 'smoothstep',
         animated: active,
         label: planned && e.payload ? e.payload : e.kind === 'dispatches' && active ? 'sends' : undefined,
@@ -253,7 +273,7 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
       };
     });
     return { nodes, edges };
-  }, [map, baseNodes, selectedId]);
+  }, [map, layout, baseNodes, selectedId]);
 
   return (
     <AddContext.Provider value={onAddComponent}>

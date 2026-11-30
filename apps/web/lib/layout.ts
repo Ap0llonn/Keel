@@ -105,3 +105,27 @@ export function layoutMap(
   }
   return { nodes, rows, columns, slots };
 }
+
+/**
+ * Which sides a link uses. Cards in different columns join side to side. In one column, cards directly above
+ * or below each other (`adjacent`) join vertically; with cards between them the link brackets the column on its
+ * right edge instead of running through those cards.
+ */
+export function edgeHandles(
+  source: Pick<PositionedNode, 'columnIndex' | 'y'>, target: Pick<PositionedNode, 'columnIndex' | 'y'>, adjacent: boolean,
+): { sourceHandle: string; targetHandle: string } {
+  if (source.columnIndex !== target.columnIndex) return { sourceHandle: 's-right', targetHandle: 't-left' };
+  if (!adjacent) return { sourceHandle: 's-right', targetHandle: 't-right' };
+  return source.y <= target.y
+    ? { sourceHandle: 's-bottom', targetHandle: 't-top' }
+    : { sourceHandle: 's-top', targetHandle: 't-bottom' };
+}
+
+/** Each card's position in the stack of its column, top to bottom: two cards are adjacent when these differ by 1. */
+export function columnStackIndex(nodes: PositionedNode[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const byColumn = new Map<number, PositionedNode[]>();
+  for (const n of nodes) byColumn.set(n.columnIndex, [...(byColumn.get(n.columnIndex) ?? []), n]);
+  for (const list of byColumn.values()) list.sort((a, b) => a.y - b.y).forEach((n, i) => out.set(n.id, i));
+  return out;
+}

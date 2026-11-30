@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchitectureMap, MapNode, PlanningMap, PlanningNode } from '@slice-planner/core';
-import { GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
+import { columnStackIndex, edgeHandles, GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {
   return {
@@ -151,5 +151,30 @@ describe('layoutMap', () => {
     const { rows, slots } = layoutMap({ ...mapOf(base.slice(0, 4), ['Product', 'User']), plannedRows: [{ name: 'Order', slug: 'order' }] });
     expect(rows.map((r) => r.name)).toEqual(['Product', 'User', 'Order']);
     expect(slots).toHaveLength(3);
+  });
+});
+
+describe('edgeHandles', () => {
+  const at = (columnIndex: number, y: number) => ({ id: '', x: 0, y, columnIndex, rowIndex: 0 });
+  it('joins cards of the same column top to bottom, downward', () => {
+    expect(edgeHandles(at(1, 100), at(1, 200), true)).toEqual({ sourceHandle: 's-bottom', targetHandle: 't-top' });
+  });
+  it('joins cards of the same column bottom to top, upward', () => {
+    expect(edgeHandles(at(1, 200), at(1, 100), true)).toEqual({ sourceHandle: 's-top', targetHandle: 't-bottom' });
+  });
+  it('brackets cards of the same column with cards between them on the right side', () => {
+    expect(edgeHandles(at(1, 100), at(1, 400), false)).toEqual({ sourceHandle: 's-right', targetHandle: 't-right' });
+  });
+  it('keeps links across columns side to side', () => {
+    expect(edgeHandles(at(0, 100), at(1, 100), false)).toEqual({ sourceHandle: 's-right', targetHandle: 't-left' });
+    expect(edgeHandles(at(2, 100), at(1, 300), false)).toEqual({ sourceHandle: 's-right', targetHandle: 't-left' });
+  });
+});
+
+describe('columnStackIndex', () => {
+  it('numbers the cards of each column top to bottom', () => {
+    const p = (id: string, columnIndex: number, y: number) => ({ id, x: 0, y, columnIndex, rowIndex: 0 });
+    const idx = columnStackIndex([p('b', 0, 200), p('a', 0, 100), p('c', 1, 50), p('d', 0, 300)]);
+    expect([idx.get('a'), idx.get('b'), idx.get('d'), idx.get('c')]).toEqual([0, 1, 2, 0]);
   });
 });
