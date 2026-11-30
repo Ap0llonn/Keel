@@ -81,6 +81,13 @@ describe('placeColumns', () => {
     expect(reason('App.Repository`1')).toBe('Data: base of OrderRepository');
   });
 
+  it('makes a method-less base class follow the types deriving from it', () => {
+    const facts = folderAppFacts();
+    const types = facts.types.map((t) => (t.id === 'App.OrderDto' ? { ...t, baseType: 'App.BaseResponse' } : t));
+    const r = place({ ...facts, types: [...types, appType('BaseResponse', { kind: 'record' })] });
+    expect(r.placements.get('App.BaseResponse')).toEqual({ column: 'entry', reason: 'Entry: base of OrderDto', overridden: false });
+  });
+
   it('lets an override by id or by name win, flagged as overridden', () => {
     const byId = place(folderAppFacts(), { 'App.OrderDto': 'data' });
     expect(byId.placements.get('App.OrderDto')).toEqual({ column: 'data', reason: 'Data: set in conventions.json', overridden: true });

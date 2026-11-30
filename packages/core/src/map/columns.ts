@@ -113,6 +113,10 @@ export function placeColumns(
       return p ? at(p.column, `implemented by ${first.name}`) : undefined;
     }
 
+    const derivers = placedUsers.filter((u) => u.baseType === t.id);
+    const deriverColumns = new Set(derivers.map((u) => prev.get(u.id)!.column));
+    if (deriverColumns.size === 1) return at([...deriverColumns][0]!, `base of ${derivers[0]!.name}`);
+
     if (isDataType(t)) {
       const entries = types.filter((e) => prev.get(e.id)?.column === 'entry').sort(byName);
       for (const e of entries) {
