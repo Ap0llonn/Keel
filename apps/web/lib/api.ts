@@ -1,4 +1,4 @@
-import type { Conventions, MapState } from '@keel/core';
+import type { Conventions, MapState, TypeFlows } from '@keel/core';
 
 export async function fetchMap(): Promise<MapState> {
   const res = await fetch('/api/map', { cache: 'no-store' });
@@ -36,4 +36,14 @@ export async function setColumn(typeId: string, column: 'entry' | 'logic' | 'dat
     throw new Error(body.error ?? `Server answered ${res.status}`);
   }
   return (await res.json()) as MapState;
+}
+
+/** A type's method flows, read from the cached facts. */
+export async function fetchFlow(typeId: string): Promise<TypeFlows> {
+  const res = await fetch(`/api/flow?type=${encodeURIComponent(typeId)}`, { cache: 'no-store' });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Server answered ${res.status}`);
+  }
+  return (await res.json()) as TypeFlows;
 }
