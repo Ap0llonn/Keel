@@ -10,7 +10,8 @@ export const HEADER_H = 40;
 
 export interface PositionedNode { id: string; x: number; y: number; columnIndex: number; rowIndex: number }
 export interface Band { name: string; y: number; height: number }
-export interface LayoutColumn { column: string; label: string; role: string; x: number }
+/** A style column: `across` cards fit side by side in its cells, so it is `width` wide. */
+export interface LayoutColumn { column: string; label: string; role: string; x: number; width: number; across: number }
 /** Room for the "+" button in one column cell of a planned row. */
 export interface Slot { slug: string; row: string; column: string; kinds: string[]; x: number; y: number }
 
@@ -24,8 +25,13 @@ export function kindsOfColumn(map: Pick<ArchitectureMap, 'lanes' | 'nodes' | 'st
   return map.lanes.filter((l) => plannedColumn(full, l.kind, conventions) === column).map((l) => l.kind);
 }
 
+/** Most cards a cell shows side by side, and the count of cards a cell holds per extra card across. */
+const MAX_ACROSS = 3;
+const PER_ACROSS = 4;
+
 /**
- * Deterministic grid: the map's style columns, in map order, one band per slice row.
+ * Deterministic grid: the map's style columns, in map order, one band per slice row. A crowded cell wraps its
+ * cards up to 3 across (`k` per column: the fullest cell's cards / 4, rounded up), which widens that column only.
  * Rows named in `plannedRows` (empty or not) get one "+" slot below the nodes of every column cell.
  */
 export function layoutMap(
@@ -34,7 +40,7 @@ export function layoutMap(
     plannedRows?: { name: string; slug: string }[];
   },
 ): { nodes: PositionedNode[]; rows: Band[]; columns: LayoutColumn[]; slots: Slot[] } {
-  const columns: LayoutColumn[] = map.columns.map((c, i) => ({ column: c.id, label: c.label, role: c.role, x: i * LANE_W }));
+  const columns: LayoutColumn[] = map.columns.map((c) => ({ column: c.id, label: c.label, role: c.role, x: 0, width: LANE_W, across: 1 }));
   const columnIndex = new Map(columns.map((c, i) => [c.column, i]));
   const laneOrder = new Map(map.lanes.map((l, i) => [l.kind, i]));
   const laneRank = (lane: string | null) => (lane !== null && laneOrder.has(lane) ? laneOrder.get(lane)! : map.lanes.length);
@@ -65,13 +71,32 @@ export function layoutMap(
   // A planned row keeps one empty slot per cell, room for the "+" button.
   const slugOfRow = new Map((map.plannedRows ?? []).map((r) => [rowIndex.get(r.name)!, r.slug]));
 
+  // Planned "+" slots count as cards for the column's width and the row's height.
+  const count = (r: number, c: number) => (cells.get(`${r}:${c}`)?.length ?? 0) + (slugOfRow.has(r) ? 1 : 0);
+  let colX = 0;
+  columns.forEach((col, c) => {
+    let fullest = 0;
+    for (let r = 0; r < rowNames.length; r++) fullest = Math.max(fullest, count(r, c));
+    col.across = Math.min(MAX_ACROSS, Math.max(1, Math.ceil(fullest / PER_ACROSS)));
+    col.width = col.across * NODE_W + (col.across - 1) * GAP + (LANE_W - NODE_W);
+    col.x = colX;
+    colX += col.width;
+  });
+  /** Grid spot `i` of the cell at (row `r`, column `c`). */
+  const spot = (r: number, c: number, i: number) => {
+    const col = columns[c]!;
+    return {
+      x: col.x + (LANE_W - NODE_W) / 2 + (i % col.across) * (NODE_W + GAP),
+      y: rows[r]!.y + ROW_PAD + Math.floor(i / col.across) * (NODE_H + GAP),
+    };
+  };
+
   const rows: Band[] = [];
   let y = HEADER_H;
   rowNames.forEach((name, r) => {
-    let max = 0;
-    for (let c = 0; c < columns.length; c++) max = Math.max(max, cells.get(`${r}:${c}`)?.length ?? 0);
-    if (slugOfRow.has(r)) max += 1;
-    const height = Math.max(ROW_PAD * 2, ROW_PAD * 2 + max * (NODE_H + GAP) - GAP);
+    let lines = 0;
+    for (let c = 0; c < columns.length; c++) lines = Math.max(lines, Math.ceil(count(r, c) / columns[c]!.across));
+    const height = Math.max(ROW_PAD * 2, ROW_PAD * 2 + lines * (NODE_H + GAP) - GAP);
     rows.push({ name, y, height });
     y += height;
   });
@@ -79,24 +104,14 @@ export function layoutMap(
   const nodes: PositionedNode[] = [];
   for (const [key, list] of cells) {
     const [r, c] = key.split(':').map(Number) as [number, number];
-    list.forEach((n, i) =>
-      nodes.push({
-        id: n.id,
-        x: c * LANE_W + (LANE_W - NODE_W) / 2,
-        y: rows[r]!.y + ROW_PAD + i * (NODE_H + GAP),
-        columnIndex: c,
-        rowIndex: r,
-      }),
-    );
+    list.forEach((n, i) => nodes.push({ id: n.id, ...spot(r, c, i), columnIndex: c, rowIndex: r }));
   }
   const slots: Slot[] = [];
   for (const [r, slug] of slugOfRow) {
     columns.forEach((col, c) => {
-      const count = cells.get(`${r}:${c}`)?.length ?? 0;
       slots.push({
         slug, row: rowNames[r]!, column: col.column, kinds: kindsOfColumn(map, col.column),
-        x: c * LANE_W + (LANE_W - NODE_W) / 2,
-        y: rows[r]!.y + ROW_PAD + count * (NODE_H + GAP),
+        ...spot(r, c, cells.get(`${r}:${c}`)?.length ?? 0),
       });
     });
   }
@@ -104,27 +119,35 @@ export function layoutMap(
 }
 
 /**
- * Which sides a link uses. Cards in different columns join side to side, facing each other. In one column, cards directly above
+ * Which sides a link uses. Cards in different columns, or side by side in one cell, join side to side, facing each
+ * other. In one grid column of a cell, cards directly above
  * or below each other (`adjacent`) join vertically; with cards between them the link brackets the column on its
  * right edge instead of running through those cards.
  */
 export function edgeHandles(
-  source: Pick<PositionedNode, 'columnIndex' | 'y'>, target: Pick<PositionedNode, 'columnIndex' | 'y'>, adjacent: boolean,
+  source: Pick<PositionedNode, 'columnIndex' | 'x' | 'y'>, target: Pick<PositionedNode, 'columnIndex' | 'x' | 'y'>, adjacent: boolean,
 ): { sourceHandle: string; targetHandle: string } {
   if (source.columnIndex < target.columnIndex) return { sourceHandle: 's-right', targetHandle: 't-left' };
   // A link back to an earlier column leaves from the left, so it does not loop around the cards in between.
   if (source.columnIndex > target.columnIndex) return { sourceHandle: 's-left', targetHandle: 't-right' };
+  // Side by side in one cell: facing sides, by x.
+  if (source.x !== target.x) {
+    return source.x < target.x ? { sourceHandle: 's-right', targetHandle: 't-left' } : { sourceHandle: 's-left', targetHandle: 't-right' };
+  }
   if (!adjacent) return { sourceHandle: 's-right', targetHandle: 't-right' };
   return source.y <= target.y
     ? { sourceHandle: 's-bottom', targetHandle: 't-top' }
     : { sourceHandle: 's-top', targetHandle: 't-bottom' };
 }
 
-/** Each card's position in the stack of its column, top to bottom: two cards are adjacent when these differ by 1. */
+/** Each card's position in the stack of its grid column (column and x), top to bottom: two cards are adjacent when these differ by 1. */
 export function columnStackIndex(nodes: PositionedNode[]): Map<string, number> {
   const out = new Map<string, number>();
-  const byColumn = new Map<number, PositionedNode[]>();
-  for (const n of nodes) byColumn.set(n.columnIndex, [...(byColumn.get(n.columnIndex) ?? []), n]);
+  const byColumn = new Map<string, PositionedNode[]>();
+  for (const n of nodes) {
+    const key = `${n.columnIndex}:${n.x}`;
+    byColumn.set(key, [...(byColumn.get(key) ?? []), n]);
+  }
   for (const list of byColumn.values()) list.sort((a, b) => a.y - b.y).forEach((n, i) => out.set(n.id, i));
   return out;
 }

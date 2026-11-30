@@ -67,10 +67,10 @@ describe('layoutMap', () => {
     };
     const { columns, nodes } = layoutMap(clean);
     expect(columns).toEqual([
-      { column: 'presentation', label: 'Presentation', role: 'entry', x: 0 },
-      { column: 'application', label: 'Application', role: 'orchestration', x: LANE_W },
-      { column: 'domain', label: 'Domain', role: 'model', x: 2 * LANE_W },
-      { column: 'infrastructure', label: 'Infrastructure', role: 'data-access', x: 3 * LANE_W },
+      { column: 'presentation', label: 'Presentation', role: 'entry', x: 0, width: LANE_W, across: 1 },
+      { column: 'application', label: 'Application', role: 'orchestration', x: LANE_W, width: LANE_W, across: 1 },
+      { column: 'domain', label: 'Domain', role: 'model', x: 2 * LANE_W, width: LANE_W, across: 1 },
+      { column: 'infrastructure', label: 'Infrastructure', role: 'data-access', x: 3 * LANE_W, width: LANE_W, across: 1 },
     ]);
     expect(nodes.find((n) => n.id === 'Order')!.columnIndex).toBe(2);
     expect(nodes.find((n) => n.id === 'OrderRepository')!.x).toBe(3 * LANE_W + (LANE_W - NODE_W) / 2);
@@ -123,14 +123,25 @@ describe('layoutMap', () => {
     expect(impl.y - iface.y).toBe(NODE_H + GAP);
   });
 
-  it('grows row bands to fit the fullest cell', () => {
+  it('wraps a crowded cell up to 3 across and widens only that column', () => {
+    const crowd = Array.from({ length: 9 }, (_, i) => node({ id: `P${i}Service`, lane: 'Service', row: 'Product' }));
+    const { columns, nodes, rows } = layoutMap(mapOf([...base, ...crowd]));
+    // Product/logic holds 10 cards → ceil(10/4) = 3 across
+    expect(columns.map((c) => c.across)).toEqual([1, 3, 1]);
+    expect(columns[1]!.width).toBe(3 * NODE_W + 2 * GAP + (LANE_W - NODE_W));
+    expect(columns[2]!.x).toBe(LANE_W + columns[1]!.width);
+    const first = nodes.find((n) => n.id === 'P0Service')!;
+    const second = nodes.find((n) => n.id === 'P1Service')!;
+    expect(second.x - first.x).toBe(NODE_W + GAP);
+    expect(second.y).toBe(first.y);
+    expect(rows.find((r) => r.name === 'Product')!.height).toBe(ROW_PAD * 2 + 4 * (NODE_H + GAP) - GAP);
+  });
+
+  it('caps a cell at 3 across', () => {
     const crowd = Array.from({ length: 30 }, (_, i) => node({ id: `P${String(i).padStart(2, '0')}Service`, lane: 'Service', row: 'Product' }));
-    const { rows } = layoutMap(mapOf([...base, ...crowd]));
-    const product = rows.find((r) => r.name === 'Product')!;
-    const user = rows.find((r) => r.name === 'User')!;
-    expect(product.y).toBe(HEADER_H);
-    expect(product.height).toBe(ROW_PAD * 2 + 31 * (NODE_H + GAP) - GAP);
-    expect(user.y).toBe(product.y + product.height);
+    const { columns, rows } = layoutMap(mapOf([...base, ...crowd]));
+    expect(columns[1]!.across).toBe(3);
+    expect(rows.find((r) => r.name === 'Product')!.height).toBe(ROW_PAD * 2 + 11 * (NODE_H + GAP) - GAP);
   });
 
   it('never overlaps nodes', () => {
@@ -203,6 +214,11 @@ describe('edgeHandles', () => {
   it('keeps links across columns side to side', () => {
     expect(edgeHandles(at(0, 100), at(1, 100), false)).toEqual({ sourceHandle: 's-right', targetHandle: 't-left' });
   });
+  it('joins cards side by side in one cell from the facing sides', () => {
+    const p = (x: number, y: number) => ({ columnIndex: 1, x, y });
+    expect(edgeHandles(p(0, 100), p(300, 100), false)).toEqual({ sourceHandle: 's-right', targetHandle: 't-left' });
+    expect(edgeHandles(p(300, 100), p(0, 166), false)).toEqual({ sourceHandle: 's-left', targetHandle: 't-right' });
+  });
   it('joins a link back to an earlier column from the left side to the right side', () => {
     expect(edgeHandles(at(2, 100), at(1, 300), false)).toEqual({ sourceHandle: 's-left', targetHandle: 't-right' });
   });
@@ -213,5 +229,10 @@ describe('columnStackIndex', () => {
     const p = (id: string, columnIndex: number, y: number) => ({ id, x: 0, y, columnIndex, rowIndex: 0 });
     const idx = columnStackIndex([p('b', 0, 200), p('a', 0, 100), p('c', 1, 50), p('d', 0, 300)]);
     expect([idx.get('a'), idx.get('b'), idx.get('d'), idx.get('c')]).toEqual([0, 1, 2, 0]);
+  });
+  it('stacks each grid column of a cell separately', () => {
+    const p = (id: string, x: number, y: number) => ({ id, x, y, columnIndex: 0, rowIndex: 0 });
+    const idx = columnStackIndex([p('a', 0, 100), p('b', 300, 100), p('c', 0, 166)]);
+    expect([idx.get('a'), idx.get('c'), idx.get('b')]).toEqual([0, 1, 0]);
   });
 });
