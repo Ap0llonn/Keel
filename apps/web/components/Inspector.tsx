@@ -3,11 +3,12 @@
 import { useState } from 'react';
 import {
   planMethodOnExisting, removeComponent, removeMethod, setStatus, sliceSlug, updateMethod,
-  type ArchitectureMap, type Plan, type PlanningMap, type PlanningNode,
+  type ArchitectureMap, type Column, type MapState, type Plan, type PlanningMap, type PlanningNode,
 } from '@slice-planner/core';
+import { setColumn } from '../lib/api';
 import { displayName } from '../lib/names';
 import { activityFor, plannedOnExisting } from '../lib/planning';
-import { roleVar } from '../lib/roles';
+import { COLUMN_LABEL, roleVar } from '../lib/roles';
 import type { PlanOp } from '../lib/usePlanning';
 import { ActivityList, ErrorText, MethodEditor, StatusSelect } from './PlanFields';
 
@@ -17,6 +18,9 @@ interface Props {
   node: PlanningNode;
   onSelect: (id: string) => void;
   onClose: () => void;
+  /** Hands a fresh map state (from moving a type) to the page. */
+  onMapState: (state: MapState) => void;
+  onReanalyze: () => void;
   planning: {
     /** The analyzed map, which edit ops resolve types against. */
     map: ArchitectureMap;
@@ -27,8 +31,21 @@ interface Props {
   };
 }
 
-export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
+export function Inspector({ map, node, onSelect, onClose, onMapState, onReanalyze, planning }: Props) {
   const [error, setError] = useState<string | null>(null);
+  const [columnError, setColumnError] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
+  const move = async (column: Column | null) => {
+    setMoving(true);
+    try {
+      onMapState(await setColumn(node.id, column));
+      setColumnError(null);
+    } catch (e) {
+      setColumnError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMoving(false);
+    }
+  };
   const planned = plannedOnExisting(planning.map, planning.plans, node.id);
   const targetPlan = planning.plans.find((p) => sliceSlug(p.slice) === planning.planSlug) ?? null;
   const act = (slug: string, op: PlanOp, opts?: { immediate?: boolean }) => setError(planning.run(slug, op, opts));
@@ -65,6 +82,27 @@ export function Inspector({ map, node, onSelect, onClose, planning }: Props) {
         <span>· {node.row}</span>
       </div>
       <div className="sub mono" style={{ marginTop: 6 }}>{node.file}</div>
+      <p className="column-line">Column: {COLUMN_LABEL[node.column]} — {node.columnReason}</p>
+      {node.planned === null && (
+        <div className="column-controls">
+          <label>
+            Move to{' '}
+            <select
+              value={node.column} disabled={moving} aria-label="Move to column"
+              onChange={(e) => void move(e.target.value as Column)}
+            >
+              {(['entry', 'logic', 'data'] as const).map((c) => <option key={c} value={c}>{COLUMN_LABEL[c]}</option>)}
+            </select>
+          </label>
+          {node.columnOverridden && (
+            <button type="button" className="btn small" disabled={moving} onClick={() => void move(null)}>Reset to computed</button>
+          )}
+        </div>
+      )}
+      <ErrorText message={columnError} />
+      {columnError?.includes('Re-analyze once') && (
+        <button type="button" className="btn small" onClick={onReanalyze}>Re-analyze</button>
+      )}
       {node.missing && (
         <p className="warning-note" role="note">
           ⚠ Missing: this type is no longer in the analyzed code. The plan keeps the reference until you remove it.

@@ -23,3 +23,17 @@ export async function fetchConventions(): Promise<Conventions | null> {
   }
   return (await res.json()) as Conventions;
 }
+
+/** Moves a type to another column (null resets it to the computed one); returns the refreshed map. */
+export async function setColumn(typeId: string, column: 'entry' | 'logic' | 'data' | null): Promise<MapState> {
+  const res = await fetch('/api/columns', {
+    method: 'PUT',
+    headers: { 'x-slice-planner': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ typeId, column }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Server answered ${res.status}`);
+  }
+  return (await res.json()) as MapState;
+}

@@ -209,6 +209,7 @@ export default function Page() {
         {map && shownMap && selected && !selectedPlanned && (
           <Inspector
             key={selected.id} map={shownMap} node={selected} onSelect={select} onClose={() => setSelectedId(null)}
+            onMapState={setState} onReanalyze={analyze}
             planning={{ map, plans: planning.plans, planSlug, run: planning.run }}
           />
         )}

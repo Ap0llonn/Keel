@@ -4,7 +4,7 @@ import {
   Background, Controls, Handle, MiniMap, Position, ReactFlow, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react';
-import { createContext, memo, useContext, useEffect, useMemo } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanStatus, PlanningMap, PlanningNode } from '@slice-planner/core';
 import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W } from '../lib/layout';
 import { displayName } from '../lib/names';
@@ -14,7 +14,7 @@ import { ROLE_LABEL, roleVar } from '../lib/roles';
 type TypeData = { node: PlanningNode; role: string; slice: string | null };
 type BandData = { name: string; width: number; height: number; alt: boolean; planned: boolean };
 type ColumnData = { name: string; role: string };
-type SlotData = { slug: string; row: string; lane: string; role: string };
+type SlotData = { slug: string; row: string; kinds: string[]; role: string };
 
 /** Lets the "+" slots call back without putting callbacks in node data (keeps nodes memoized). */
 const AddContext = createContext<(slug: string, kind: string) => void>(() => {});
@@ -49,6 +49,7 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
       <Handle type="target" position={Position.Left} className="drop-target" isConnectableStart={false} />
       <div className="name">{name}</div>
       <div className="meta">
+        <span className="tag kind">{node.kind ?? 'Unassigned'}</span>
         {node.planned ? (
           <>
             <StatusChip status={node.planned.status} />
@@ -97,12 +98,38 @@ function ColumnNode({ data }: NodeProps<Node<ColumnData>>) {
 
 function SlotNode({ data }: NodeProps<Node<SlotData>>) {
   const add = useContext(AddContext);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as HTMLElement)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  const only = data.kinds.length === 1 ? data.kinds[0]! : null;
   return (
-    <button
-      type="button" className="slot-node nodrag" style={{ ['--node-color' as string]: roleVar(data.role) }}
-      aria-label={`Add a ${data.lane} to the ${data.row} plan`} title={`Add a ${data.lane}`}
-      onClick={(e) => { e.stopPropagation(); add(data.slug, data.lane); }}
-    >+ {data.lane}</button>
+    <div ref={ref} className="slot-wrap nodrag" style={{ ['--node-color' as string]: roleVar(data.role) }}>
+      <button
+        type="button" className="slot-node"
+        aria-label={`Add a component to the ${data.row} plan`} aria-haspopup={only ? undefined : 'menu'} aria-expanded={only ? undefined : open}
+        title={only ? `Add a ${only}` : 'Add a component'}
+        onClick={(e) => { e.stopPropagation(); if (only) add(data.slug, only); else setOpen((o) => !o); }}
+      >+ Add…</button>
+      {open && (
+        <ul className="slot-menu" role="menu">
+          {data.kinds.map((k) => (
+            <li key={k} role="none">
+              <button
+                type="button" role="menuitem" autoFocus={k === data.kinds[0]}
+                onClick={(e) => { e.stopPropagation(); setOpen(false); add(data.slug, k); }}
+              >{k}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -160,7 +187,7 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
     });
     const slots: Node[] = layout.slots.filter((s) => s.kinds.length > 0).map((s) => ({
       id: `slot:${s.slug}:${s.column}`, type: 'slot', position: { x: s.x, y: s.y },
-      data: { slug: s.slug, row: s.row, lane: s.kinds[0]!, role: roleOf.get(s.kinds[0]!) ?? 'other' },
+      data: { slug: s.slug, row: s.row, kinds: s.kinds, role: roleOf.get(s.kinds[0]!) ?? 'other' },
       width: NODE_W, height: NODE_H, selectable: false, draggable: false, focusable: false, connectable: false,
     }));
     return [...background, ...typeNodes, ...slots];

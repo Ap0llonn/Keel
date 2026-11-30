@@ -141,6 +141,7 @@ textarea.field { resize: vertical; }
 .react-flow__handle.drop-target { width: 100%; height: 100%; left: 0; top: 0; transform: none; border: none; border-radius: 6px; background: transparent; min-width: 0; min-height: 0; }
 .react-flow__handle.drop-target.connectingto.valid { opacity: 1; outline: 2px solid var(--accent); }
 .react-flow__handle.connect-handle { opacity: 1; width: 11px; height: 11px; background: var(--accent); border: 2px solid var(--panel); cursor: crosshair; }
+.slot-wrap { position: relative; width: 220px; height: 52px; }
 .slot-node { width: 220px; height: 52px; border: 1px dashed color-mix(in srgb, var(--node-color) 60%, var(--border)); border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; opacity: 0.75; }
 .slot-node:hover, .slot-node:focus-visible { opacity: 1; color: var(--node-color); border-color: var(--node-color); background: color-mix(in srgb, var(--node-color) 6%, var(--panel)); }
 .band-node.planned { border-top: 1px dashed var(--accent); }
@@ -188,3 +189,10 @@ textarea.field { resize: vertical; }
 .activity li:first-child { border-top: none; }
 .activity-head { display: flex; justify-content: space-between; gap: 8px; }
 .activity-by { font-weight: 600; }
+
+.slot-menu { position: absolute; top: 100%; left: 0; z-index: 10; margin: 4px 0 0; padding: 4px; list-style: none; min-width: 140px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.slot-menu button { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }
+.slot-menu button:hover, .slot-menu button:focus-visible { background: color-mix(in srgb, var(--node-color) 14%, var(--panel)); }
+.type-node .meta .tag.kind { font-weight: 600; }
+.inspector .column-line { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.inspector .column-controls { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; flex-wrap: wrap; }
