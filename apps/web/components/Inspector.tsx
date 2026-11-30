@@ -17,7 +17,7 @@ interface Props {
   /** The map as shown (plans merged in). */
   map: PlanningMap;
   node: PlanningNode;
-  /** The interface shown on the same card, if any. */
+  /** The interfaces this class implements, hidden from the map and folded into its card. */
   ifaces: PlanningNode[];
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -60,7 +60,7 @@ export function Inspector({ map, node, ifaces, onSelect, onClose, onMapState, on
   const targetPlan = planning.plans.find((p) => sliceSlug(p.slice) === planning.planSlug) ?? null;
   const act = (slug: string, op: PlanOp, opts?: { immediate?: boolean }) => setError(planning.run(slug, op, opts));
   const role = map.lanes.find((l) => l.kind === node.lane)?.role ?? 'other';
-  // A pair card stands for the class and its interface: callers usually depend on the interface.
+  // The class stands for its hidden interfaces: callers usually depend on an interface, so count their uses too.
   const usedBy = [...new Set(map.edges.filter((e) => (e.to === node.id || ifaces.some((i) => i.id === e.to)) && e.kind === 'uses').map((e) => e.from))];
   const implementsIds = map.edges.filter((e) => e.from === node.id && e.kind === 'implements').map((e) => e.to);
   const implementedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'implements').map((e) => e.from);
@@ -85,7 +85,7 @@ export function Inspector({ map, node, ifaces, onSelect, onClose, onMapState, on
 
   const override = columnOverride(node);
   const columnLabel = (id: string) => map.columns.find((c) => c.id === id)?.label ?? id;
-  // A pair card stands for the class and its interface: show the violations of both.
+  // The class stands for its hidden interfaces: show the violations of both.
   const violations = [...new Set([...violationsOf(map, node.id), ...ifaces.flatMap((i) => violationsOf(map, i.id))])];
 
   return (
@@ -212,7 +212,7 @@ export function Inspector({ map, node, ifaces, onSelect, onClose, onMapState, on
       </section>
 
       {ifaces.map((iface) => (
-        <section key={iface.id} aria-label="Interface">
+        <section key={iface.id} aria-label={`Interface ${displayName(iface.name)}`}>
           <h4>Interface {displayName(iface.name)} ({iface.methods.length})</h4>
           <p className="muted">{iface.file}</p>
           {iface.methods.length === 0 ? <p className="empty">None</p> : (

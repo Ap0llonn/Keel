@@ -82,7 +82,7 @@ export default function Page() {
   const session = usePlans();
   const planning = usePlanning(map, session);
   const { shownMap, planSlug } = planning;
-  // An interface with a single implementation shares its class's card; selecting it inspects the class.
+  // Interfaces with an implementing class are hidden and folded into their classes; selecting a single-implementation one inspects its class.
   const paired = useMemo(() => (shownMap ? pairInterfaces(shownMap) : null), [shownMap]);
   // Types no slice owns are drawn inside every slice that calls them, so links stay in their row.
   const shared = useMemo(() => (paired ? replicateShared(paired.map) : null), [paired]);
