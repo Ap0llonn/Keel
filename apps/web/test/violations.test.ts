@@ -42,11 +42,17 @@ describe('edgeViolations', () => {
   const index = violationIndex({ violations: [onIface, rowsV] });
   const originOf = new Map([['OrderService@Orders', 'OrderService'], ['Customer@Orders', 'Customer']]);
   const realOf = (id: string) => originOf.get(id) ?? id;
-  const interfaceOf = new Map([['OrderRepository', { id: 'IOrderRepository' }]]);
+  const interfaceOf = new Map([['OrderRepository', [{ id: 'IOrderRepository' }]]]);
 
   it('finds a violation on the interface folded into a pair card', () => {
     expect(edgeViolations(index, realOf, interfaceOf, { from: 'OrdersController', to: 'OrderRepository', kind: 'uses' })).toEqual([onIface]);
     expect(edgeViolations(index, realOf, interfaceOf, { from: 'OrdersController', to: 'OrderRepository', kind: 'inherits' })).toEqual([]);
+  });
+
+  it('finds a violation keyed on any interface folded into either end', () => {
+    const idx = violationIndex({ violations: [v('X', 'IB', 'column', 'uses')] });
+    const ifaces = new Map([['Foo', [{ id: 'IA' }, { id: 'IB' }]]]);
+    expect(edgeViolations(idx, (id) => id, ifaces, { from: 'X', to: 'Foo', kind: 'uses' })).toHaveLength(1);
   });
 
   it('finds a violation on an edge between copies of shared types', () => {

@@ -20,7 +20,7 @@ describe('pairInterfaces', () => {
     const paired = pairInterfaces(map);
     expect(paired.map.nodes.map((n) => n.id)).toEqual(['OrderSupervisor']);
     expect(paired.map.edges).toEqual([]);
-    expect(paired.interfaceOf.get('OrderSupervisor')?.id).toBe('IOrderSupervisor');
+    expect(paired.interfacesOf.get('OrderSupervisor')?.map((n) => n.id)).toEqual(['IOrderSupervisor']);
     expect(paired.classOf.get('IOrderSupervisor')).toBe('OrderSupervisor');
   });
 
@@ -38,39 +38,36 @@ describe('pairInterfaces', () => {
     expect(pairInterfaces(map).map.edges).toEqual([uses('OrdersController', 'OrderSupervisor')]);
   });
 
-  it('keeps an interface with several implementations on its own card', () => {
-    const map = {
-      nodes: [node({ id: 'IQuery', typeKind: 'interface' }), node({ id: 'GetA' }), node({ id: 'GetB' })],
-      edges: [impl('GetA', 'IQuery'), impl('GetB', 'IQuery')],
-    };
-    const paired = pairInterfaces(map);
-    expect(paired.map.nodes).toHaveLength(3);
-    expect(paired.map.edges).toHaveLength(2);
-    expect(paired.interfaceOf.size).toBe(0);
+  it('hides an interface whose implementation sits in another row or column', () => {
+    const m = { nodes: [node({ id: 'IRepo', typeKind: 'interface', column: 'logic' }), node({ id: 'Repo', column: 'data', row: 'Product' }), node({ id: 'Sup' })],
+      edges: [impl('Repo', 'IRepo'), uses('Sup', 'IRepo')] };
+    const p = pairInterfaces(m);
+    expect(p.map.nodes.map((n) => n.id)).toEqual(['Repo', 'Sup']);
+    expect(p.map.edges).toEqual([uses('Sup', 'Repo')]);
+    expect(p.classOf.get('IRepo')).toBe('Repo');
+    expect(p.interfacesOf.get('Repo')!.map((n) => n.id)).toEqual(['IRepo']);
   });
 
-  it('keeps an interface whose implementation sits in another row or column', () => {
-    const map = {
-      nodes: [
-        node({ id: 'IA', typeKind: 'interface' }), node({ id: 'A', row: 'Other' }),
-        node({ id: 'IB', typeKind: 'interface' }), node({ id: 'B', column: 'data' }),
-      ],
-      edges: [impl('A', 'IA'), impl('B', 'IB')],
-    };
-    expect(pairInterfaces(map).map.nodes).toHaveLength(4);
+  it('hides an interface with several implementations and fans its links out', () => {
+    const m = { nodes: [node({ id: 'IRule', typeKind: 'interface' }), node({ id: 'A' }), node({ id: 'B' }), node({ id: 'C' }), node({ id: 'Svc' })],
+      edges: [impl('A', 'IRule'), impl('B', 'IRule'), impl('C', 'IRule'), uses('Svc', 'IRule'), { from: 'P', to: 'IRule', kind: 'planned' } as MapEdge] };
+    const p = pairInterfaces(m);
+    expect(p.map.nodes.map((n) => n.id)).not.toContain('IRule');
+    expect(p.map.edges).toEqual([uses('Svc', 'A'), uses('Svc', 'B'), uses('Svc', 'C'),
+      { from: 'P', to: 'A', kind: 'planned' }, { from: 'P', to: 'B', kind: 'planned' }, { from: 'P', to: 'C', kind: 'planned' }]);
+    expect(p.classOf.has('IRule')).toBe(false);
+    expect(p.interfacesOf.get('B')!.map((n) => n.id)).toEqual(['IRule']);
   });
 
-  it('pairs a class with the first of two pairable interfaces by name', () => {
-    const map = {
-      nodes: [
-        node({ id: 'IB', typeKind: 'interface' }), node({ id: 'IA', typeKind: 'interface' }), node({ id: 'C' }),
-      ],
-      edges: [impl('C', 'IB'), impl('C', 'IA')],
-    };
-    const paired = pairInterfaces(map);
-    expect(paired.interfaceOf.get('C')?.id).toBe('IA');
-    expect(paired.map.nodes.map((n) => n.id).sort()).toEqual(['C', 'IB']);
-    expect(paired.map.edges).toEqual([impl('C', 'IB')]);
+  it('lists every hidden interface of a class, by name', () => {
+    const m = { nodes: [node({ id: 'IB', typeKind: 'interface' }), node({ id: 'IA', typeKind: 'interface' }), node({ id: 'X' })],
+      edges: [impl('X', 'IB'), impl('X', 'IA')] };
+    expect(pairInterfaces(m).interfacesOf.get('X')!.map((n) => n.id)).toEqual(['IA', 'IB']);
+  });
+
+  it('keeps an interface with no implementation on the map', () => {
+    const m = { nodes: [node({ id: 'IOrphan', typeKind: 'interface' }), node({ id: 'Svc' })], edges: [uses('Svc', 'IOrphan')] };
+    expect(pairInterfaces(m).map).toBe(m);
   });
 
   it('returns the same map when nothing pairs', () => {
