@@ -8,3 +8,6 @@ fixtures/**/.planner/
 .next/
 apps/web/out/
 next-env.d.ts
+
+# Claude Code worktrees left inside fixtures
+fixtures/**/.claude/
