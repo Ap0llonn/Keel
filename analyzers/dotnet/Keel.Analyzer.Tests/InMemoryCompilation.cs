@@ -40,6 +40,6 @@ public sealed class InMemoryCompilation
     public FlowFact? ConstructorFlow(string typeName) =>
         FlowBuilder.ConstructorFlow(Type(typeName), Compilation, RepoRoot, SolutionIds, Implementations);
 
-    private IReadOnlyDictionary<string, IReadOnlyList<TargetFact>> Implementations =>
-        Keel.Analyzer.Implementations.Collect([Compilation], SolutionIds);
+    private ImplementationTable Implementations => _implementations ??= Keel.Analyzer.Implementations.Collect([Compilation], SolutionIds);
+    private ImplementationTable? _implementations;
 }

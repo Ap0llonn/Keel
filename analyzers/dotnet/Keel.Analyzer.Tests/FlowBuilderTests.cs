@@ -509,6 +509,7 @@ public class FlowBuilderTests
             public interface IRepo<T> { T Find(T x); }
             public class OrderRepo : IRepo<Order> { public Order Find(Order x) => x; }
             public class UserRepo : IRepo<User> { public User Find(User x) => x; }
+            public class GenericRepo<T> : IRepo<T> { public T Find(T x) => x; }
             public class Use { private readonly IRepo<Order> r = null!; public void M(Order o) => r.Find(o); }
             public class Svc<T> { private readonly IRepo<T> r = null!; public void M(T x) => r.Find(x); }
             """);
@@ -549,7 +550,7 @@ public class FlowBuilderTests
     }
 
     [Fact]
-    public void ExplicitInterfaceImplementation_Resolved()
+    public void ExplicitInterfaceImplementation_NotListed()
     {
         var c = new InMemoryCompilation("""
             namespace App;
@@ -557,9 +558,71 @@ public class FlowBuilderTests
             public class Repo : IRepo { void IRepo.Find(int id) { } }
             public class Use { private readonly IRepo r = null!; public void M() => r.Find(1); }
             """);
+        // Explicit implementations are not in the type's methods: listing them would be a dangling drill target.
+        Assert.Empty(SingleCall(c, "App.Use", "M", "App.IRepo", "Find(int)").Implementations);
+    }
+
+    [Fact]
+    public void Implementations_FollowReceiverType()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public interface IEntityRepo { void Save(); }
+            public interface IOrderRepo : IEntityRepo { }
+            public interface IUserRepo : IEntityRepo { }
+            public class OrderRepo : IOrderRepo { public void Save() { } }
+            public class UserRepo : IUserRepo { public void Save() { } }
+            public class Use
+            {
+                private readonly IOrderRepo o = null!;
+                private readonly IEntityRepo e = null!;
+                public void Order() => o.Save();
+                public void Any() => e.Save();
+                public void Maybe(IOrderRepo? x) => x?.Save();
+            }
+            """);
         Assert.Equal(
-            [new TargetFact("App.Repo", "App.IRepo.Find(int)")],
-            SingleCall(c, "App.Use", "M", "App.IRepo", "Find(int)").Implementations);
+            [new TargetFact("App.OrderRepo", "Save()")],
+            SingleCall(c, "App.Use", "Order", "App.IEntityRepo", "Save()").Implementations);
+        Assert.Equal(
+            [new TargetFact("App.OrderRepo", "Save()"), new TargetFact("App.UserRepo", "Save()")],
+            SingleCall(c, "App.Use", "Any", "App.IEntityRepo", "Save()").Implementations);
+        Assert.Equal(
+            [new TargetFact("App.OrderRepo", "Save()")],
+            SingleCall(c, "App.Use", "Maybe", "App.IEntityRepo", "Save()").Implementations);
+    }
+
+    [Fact]
+    public void BaseCall_NoImplementations()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public class Shape { public virtual double Area() => 0; }
+            public class Circle : Shape { public override double Area() => 1; }
+            public class Square : Shape { public override double Area() => base.Area() + 1; }
+            public class Use { public double M(Shape s) => s.Area(); }
+            """);
+        Assert.Empty(SingleCall(c, "App.Square", "Area", "App.Shape", "Area()").Implementations);
+        Assert.Equal(
+            [new TargetFact("App.Circle", "Area()"), new TargetFact("App.Square", "Area()")],
+            SingleCall(c, "App.Use", "M", "App.Shape", "Area()").Implementations);
+    }
+
+    [Fact]
+    public void ImplementationThroughAbstractOrVirtualBase()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public interface IR { void F(); }
+            public abstract class RBase : IR { public abstract void F(); }
+            public class R1 : RBase { public override void F() { } }
+            public class VBase : IR { public virtual void F() { } }
+            public class V1 : VBase { public override void F() { } }
+            public class Use { private readonly IR r = null!; public void M() => r.F(); }
+            """);
+        Assert.Equal(
+            [new TargetFact("App.R1", "F()"), new TargetFact("App.V1", "F()"), new TargetFact("App.VBase", "F()")],
+            SingleCall(c, "App.Use", "M", "App.IR", "F()").Implementations);
     }
 
     [Fact]

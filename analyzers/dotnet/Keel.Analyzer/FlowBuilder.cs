@@ -26,7 +26,7 @@ public static partial class FlowBuilder
     /// interface and virtual/abstract calls; without it they stay empty.
     /// </summary>
     public static FlowFact? Build(IMethodSymbol m, Compilation c, string repoRoot, ISet<string> solutionIds,
-        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>>? implementations = null) =>
+        ImplementationTable? implementations = null) =>
         Declaration(m) is { } decl ? Walk(decl, c, repoRoot, solutionIds, implementations) : null;
 
     /// <summary>
@@ -34,7 +34,7 @@ public static partial class FlowBuilder
     /// it only assigns fields/properties from parameters, when there is none, and for records.
     /// </summary>
     public static FlowFact? ConstructorFlow(INamedTypeSymbol t, Compilation c, string repoRoot, ISet<string> solutionIds,
-        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>>? implementations = null)
+        ImplementationTable? implementations = null)
     {
         if (t.IsRecord || PrimaryConstructor(t) is not { } ctor || Declaration(ctor) is not { } decl) return null;
         var statements = decl.Body is { } body ? body.Statements.Cast<SyntaxNode>() : [decl.ExpressionBody!.Expression];
@@ -56,11 +56,11 @@ public static partial class FlowBuilder
             .FirstOrDefault(d => d.Body is not null || d.ExpressionBody is not null);
 
     private static FlowFact Walk(BaseMethodDeclarationSyntax decl, Compilation c, string repoRoot, ISet<string> solutionIds,
-        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>>? implementations)
+        ImplementationTable? implementations)
     {
         var walker = new Walker(
             c.GetSemanticModel(decl.SyntaxTree), Symbols.RelativePath(decl.SyntaxTree.FilePath, repoRoot), solutionIds,
-            implementations ?? new Dictionary<string, IReadOnlyList<TargetFact>>());
+            implementations ?? ImplementationTable.Empty);
         // An expression body is one pseudo-statement.
         walker.Add((SyntaxNode?)decl.Body ?? decl.ExpressionBody!);
         walker.FlushCode();
@@ -81,7 +81,7 @@ public static partial class FlowBuilder
 
     private sealed class Walker(
         SemanticModel model, string file, ISet<string> solutionIds,
-        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>> implementations)
+        ImplementationTable implementations)
     {
         public List<SpanFact> Spans { get; } = [];
         public List<StepFact> Steps { get; } = [];
@@ -241,8 +241,7 @@ public static partial class FlowBuilder
                 Steps.Add(new StepFact(
                     Kind: "call",
                     Target: new TargetFact(Symbols.Id(call.Target.ContainingType), Symbols.Signature(call.Target)),
-                    Implementations: Implementations.IsDispatched(call.Target)
-                        && implementations.TryGetValue(Implementations.Key(call.Bound), out var impls) ? impls : [],
+                    Implementations: implementations.For(call.Bound, call.Receiver),
                     Awaited: call.Awaited,
                     Span: span,
                     Context: call.Context,
@@ -252,8 +251,12 @@ public static partial class FlowBuilder
         private StepFact Code(int span, bool notImplemented) =>
             new("code", null, [], false, span, [.. _context], notImplemented);
 
-        /// <summary><paramref name="Target"/> is the original definition; <paramref name="Bound"/> keeps closed generic types.</summary>
-        private sealed record Call(IMethodSymbol Target, IMethodSymbol Bound, bool Awaited, IReadOnlyList<TagFact> Context);
+        /// <summary>
+        /// <paramref name="Target"/> is the original definition; <paramref name="Bound"/> keeps closed generic types;
+        /// <paramref name="Receiver"/> is the static type of the object called on (null for <c>base.</c> calls).
+        /// </summary>
+        private sealed record Call(
+            IMethodSymbol Target, IMethodSymbol Bound, ITypeSymbol? Receiver, bool Awaited, IReadOnlyList<TagFact> Context);
 
         /// <summary>
         /// Post-order walk: receiver and arguments are evaluated before the invocation itself. <paramref name="tags"/>
@@ -270,10 +273,22 @@ public static partial class FlowBuilder
             }
 
             if (node is InvocationExpressionSyntax invocation && SolutionTarget(invocation) is var (target, bound))
-                calls.Add(new Call(target, bound, IsAwaited(invocation), [.. tags]));
-            else if (node is ArgumentSyntax argument && MethodGroup(argument) is var (group, groupBound, receiver))
-                calls.Add(new Call(group, groupBound, false, [.. tags, Tag("lambda", "passed to " + receiver)]));
+                calls.Add(new Call(target, bound, Receiver(invocation.Expression), IsAwaited(invocation), [.. tags]));
+            else if (node is ArgumentSyntax argument && MethodGroup(argument) is var (group, groupBound, callee))
+                calls.Add(new Call(group, groupBound, Receiver(argument.Expression), false, [.. tags, Tag("lambda", "passed to " + callee)]));
         }
+
+        /// <summary>Static type of the object a method is called on, from the callee expression; null for <c>base.X()</c>.</summary>
+        private ITypeSymbol? Receiver(ExpressionSyntax callee) => callee switch
+        {
+            MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax } => null,
+            MemberAccessExpressionSyntax m => model.GetTypeInfo(m.Expression).Type,
+            MemberBindingExpressionSyntax b => b.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>() is { } access
+                ? model.GetTypeInfo(access.Expression).Type
+                : null,
+            SimpleNameSyntax s => model.GetEnclosingSymbol(s.SpanStart)?.ContainingType,   // implicit this
+            _ => null,
+        };
 
         /// <summary>A solution method passed as a method group (<c>orders.Select(ToDto)</c>) and the callee's name.</summary>
         private (IMethodSymbol Target, IMethodSymbol Bound, string Callee)? MethodGroup(ArgumentSyntax argument)

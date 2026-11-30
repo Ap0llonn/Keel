@@ -13,7 +13,7 @@ public static class TypeExtractor
     /// </summary>
     public static IEnumerable<TypeFact> Extract(
         Project project, Compilation compilation, string repoRoot, ISet<string>? solutionTypeIds = null,
-        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>>? implementations = null)
+        ImplementationTable? implementations = null)
     {
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         implementations ??= Implementations.Collect([compilation], solutionTypeIds ?? DeclaredIds(compilation).ToHashSet());
@@ -42,7 +42,7 @@ public static class TypeExtractor
 
     private static TypeFact Build(
         INamedTypeSymbol t, Project project, Compilation compilation, string repoRoot, ISet<string>? solutionIds,
-        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>> implementations)
+        ImplementationTable implementations)
     {
         var id = Symbols.Id(t);
         var files = t.DeclaringSyntaxReferences
@@ -149,7 +149,7 @@ public static class TypeExtractor
     }
 
     private static MethodFact BuildMethod(IMethodSymbol m, Compilation compilation, string repoRoot, ISet<string> solutionIds,
-        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>> implementations)
+        ImplementationTable implementations)
     {
         var returnsTask = m.ReturnType is INamedTypeSymbol { Name: "Task" or "ValueTask" } rt
                           && rt.ContainingNamespace.ToDisplayString() == "System.Threading.Tasks";
