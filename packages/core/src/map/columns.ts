@@ -1,0 +1,166 @@
+import type { FactsDocument, TypeFact } from '../facts/schema.js';
+import type { TypeGraph } from '../graph/buildGraph.js';
+import type { Cluster } from '../clustering/cluster.js';
+import type { Conventions } from '../conventions/schema.js';
+import type { Role } from '../layers/orderLayers.js';
+import { DEFAULT_DATA_ACCESS, type Profile } from '../profiles/schema.js';
+
+export type Column = 'entry' | 'logic' | 'data';
+export const COLUMNS: readonly Column[] = ['entry', 'logic', 'data'];
+
+export interface ColumnPlacement {
+  column: Column;
+  reason: string;
+  overridden: boolean;
+}
+
+export function isColumn(v: unknown): v is Column {
+  return typeof v === 'string' && (COLUMNS as readonly string[]).includes(v);
+}
+
+const LABEL: Record<Column, string> = { entry: 'Entry', logic: 'Logic', data: 'Data' };
+const ROLE_COLUMN: Partial<Record<Role, Column>> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
+
+const at = (column: Column, why: string): ColumnPlacement => ({ column, reason: `${LABEL[column]}: ${why}`, overridden: false });
+
+/** True when `text` names `name` as a whole identifier (`Task<ActionResult<OrderDto>>` names `OrderDto`). */
+function names(text: string, name: string): boolean {
+  const bare = name.replace(/`\d+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9_])${bare}([^A-Za-z0-9_]|$)`).test(text);
+}
+
+/**
+ * The map column (Entry / Logic / Data) of every type: override, then the kind's role, then data
+ * types by usage, leftovers by their users, interfaces and base classes by their implementations.
+ */
+export function placeColumns(
+  facts: FactsDocument,
+  graph: TypeGraph,
+  clusters: Cluster[],
+  conventions: Conventions,
+  profile: Profile,
+): { placements: Map<string, ColumnPlacement>; warnings: string[] } {
+  const types = facts.types;
+  const byName = (a: TypeFact, b: TypeFact) => a.name.localeCompare(b.name);
+  const fixed = new Map<string, ColumnPlacement>();
+  const warnings: string[] = [];
+
+  // 1. Overrides: by id first, then by name (all types of that name).
+  for (const [key, value] of Object.entries(conventions.columns ?? {})) {
+    if (!isColumn(value)) {
+      warnings.push(`conventions.json: columns.${key}: must be entry, logic or data`);
+      continue;
+    }
+    const matches = graph.types.has(key) ? [graph.types.get(key)!] : types.filter((t) => t.name === key);
+    if (matches.length === 0) {
+      warnings.push(`conventions.json: columns.${key}: no such type`);
+      continue;
+    }
+    for (const t of matches) {
+      if (!fixed.has(t.id)) fixed.set(t.id, { column: value, reason: `${LABEL[value]}: set in conventions.json`, overridden: true });
+    }
+  }
+
+  // 2. Role-placed classes (interfaces follow their implementation, unless they have none).
+  const kindOf = new Map<string, string>();
+  for (const c of clusters) for (const id of c.memberIds) kindOf.set(id, c.kind);
+  const roleOf = (kind: string): Role | undefined =>
+    conventions.components.find((c) => c.kind === kind)?.role ?? conventions.layers.find((l) => l.kind === kind)?.role;
+  for (const t of types) {
+    if (fixed.has(t.id)) continue;
+    const kind = kindOf.get(t.id);
+    const column = kind === undefined ? undefined : ROLE_COLUMN[roleOf(kind) ?? 'other'];
+    if (!kind || !column) continue;
+    if (t.kind === 'interface' && (graph.implementations.get(t.id)?.length ?? 0) > 0) continue;
+    fixed.set(t.id, at(column, kind));
+  }
+
+  // Users: `uses` reversed, plus implementing and deriving types.
+  const users = new Map<string, Set<string>>(types.map((t) => [t.id, new Set<string>()]));
+  for (const [from, deps] of graph.uses) for (const to of deps) users.get(to)?.add(from);
+  for (const [iface, impls] of graph.implementations) for (const impl of impls) users.get(iface)?.add(impl);
+  for (const t of types) if (t.baseType && t.baseType !== t.id) users.get(t.baseType)?.add(t.id);
+  const relation = (user: TypeFact, of: TypeFact) =>
+    user.baseType === of.id ? 'base of' : user.interfaces.includes(of.id) ? 'implemented by' : 'used by';
+
+  const isDataType = (t: TypeFact) => {
+    if (t.kind === 'interface') return false;
+    const kind = kindOf.get(t.id);
+    return kind === undefined ? t.methods.length === 0 : roleOf(kind) === 'model';
+  };
+
+  // DbSet<X> on a type deriving from a data-access base type → X in Data. Does not depend on placement.
+  const { baseTypes } = profile.detection.dataAccess ?? DEFAULT_DATA_ACCESS;
+  const dataBases = types
+    .filter((t) => !!t.baseType && baseTypes.some((b) => t.baseType!.includes(b)))
+    .sort(byName);
+  const dbSetHolder = (t: TypeFact) => dataBases.find((d) => d.properties.some((p) => names(p.type, t.name)));
+
+  const decide = (t: TypeFact, prev: Map<string, ColumnPlacement>): ColumnPlacement | undefined => {
+    const placedUsers = [...users.get(t.id)!]
+      .filter((u) => prev.has(u))
+      .map((u) => graph.types.get(u)!)
+      .sort(byName);
+    const pendingUsers = users.get(t.id)!.size - placedUsers.length;
+    const single = () => {
+      const cols = new Set(placedUsers.map((u) => prev.get(u.id)!.column));
+      return cols.size === 1 ? [...cols][0]! : undefined;
+    };
+
+    if (t.kind === 'interface' && (graph.implementations.get(t.id)?.length ?? 0) > 0) {
+      const first = graph.implementations.get(t.id)!.map((id) => graph.types.get(id)!).sort(byName)[0]!;
+      const p = prev.get(first.id);
+      return p ? at(p.column, `implemented by ${first.name}`) : undefined;
+    }
+
+    if (isDataType(t)) {
+      const entries = types.filter((e) => prev.get(e.id)?.column === 'entry').sort(byName);
+      for (const e of entries) {
+        const method = e.methods.find(
+          (mt) => mt.accessibility === 'public' && (names(mt.returnType, t.name) || mt.parameters.some((p) => names(p.type, t.name))),
+        );
+        if (method) return at('entry', `in ${e.name}.${method.name}`);
+      }
+      for (const e of entries) {
+        const sends = [...(graph.dispatches.get(e.id) ?? [])].some(
+          (h) => graph.uses.get(e.id)?.has(t.id) && graph.uses.get(h)?.has(t.id),
+        );
+        if (sends) return at('entry', `sent by ${e.name}`);
+      }
+      const holder = dbSetHolder(t);
+      if (holder) return at('data', `DbSet on ${holder.name}`);
+      const column = single();
+      const containers = placedUsers.filter((u) => isDataType(u) && u.properties.some((p) => names(p.type, t.name)));
+      if (column && containers.length === placedUsers.length && containers.length > 0) {
+        return at(column, `inside ${containers[0]!.name}`);
+      }
+      if (column === 'data') return at('data', `used by ${placedUsers[0]!.name}`);
+      if (placedUsers.length === 0 && pendingUsers > 0) return undefined;
+      return at('logic', 'domain type');
+    }
+
+    const column = single();
+    if (column) return at(column, `${relation(placedUsers[0]!, t)} ${placedUsers[0]!.name}`);
+    if (placedUsers.length === 0 && pendingUsers > 0) return undefined;
+    return at('logic', 'no single column among users');
+  };
+
+  // 3–5. Repeat from the previous pass until stable; a user still unplaced does not count yet.
+  const open = types.filter((t) => !fixed.has(t.id));
+  let current = new Map(fixed);
+  for (let pass = 0; pass <= types.length; pass++) {
+    const next = new Map(fixed);
+    for (const t of open) {
+      const p = decide(t, current);
+      if (p) next.set(t.id, p);
+    }
+    const same =
+      next.size === current.size &&
+      [...next].every(([id, p]) => current.get(id)?.column === p.column && current.get(id)?.reason === p.reason);
+    current = next;
+    if (same) break;
+  }
+  for (const t of open) if (!current.has(t.id)) current.set(t.id, at('logic', 'no single column among users'));
+
+  return { placements: new Map(types.map((t) => [t.id, current.get(t.id)!])), warnings };
+}

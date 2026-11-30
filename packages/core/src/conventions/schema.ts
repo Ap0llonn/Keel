@@ -2,6 +2,7 @@ import type { Lifetime } from '../facts/schema.js';
 import type { ResolvedProfile } from '../profiles/resolve.js';
 import type { Layer, Role } from '../layers/orderLayers.js';
 import type { SliceTemplate } from '../slices/detectSlices.js';
+import type { Column } from '../map/columns.js';
 
 export type Source = 'detected' | 'ai-labeled' | 'user-edited';
 
@@ -41,4 +42,6 @@ export interface Conventions {
   layers: Layer[];
   components: ComponentConvention[];
   sliceTemplate: (SliceTemplate & { source: Source }) | null;
+  /** Manual map columns, keyed by type id or type name; owned by the user, kept on re-analysis. */
+  columns?: Record<string, Column>;
 }

@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildTypeGraph, clusterTypes, CSHARP_PROFILE, inferConventions, isColumn, mergeConventions, placeColumns,
+  type Column, type FactsDocument, type TypeFact,
+} from '../src/index.js';
+import { m } from './fixtures.js';
+import { folderAppFacts } from './folderAppFixture.js';
+import { makeType } from './helpers.js';
+
+const NOW = new Date('2026-11-29T00:00:00Z');
+
+function place(facts: FactsDocument, columns?: Record<string, Column>) {
+  const conventions = { ...inferConventions(facts, NOW), ...(columns ? { columns } : {}) };
+  return placeColumns(facts, buildTypeGraph(facts, CSHARP_PROFILE), clusterTypes(facts, CSHARP_PROFILE), conventions, CSHARP_PROFILE);
+}
+
+const appType = (name: string, p: Partial<TypeFact> = {}) =>
+  makeType({ name, id: `App.${name}`, namespace: 'App.Data', project: 'App', file: `Data/${name}.cs`, ...p });
+
+function withExtras(): FactsDocument {
+  const facts = folderAppFacts();
+  const types = facts.types.map((t) => (t.id === 'App.OrderRepository' ? { ...t, baseType: 'App.Repository`1' } : t));
+  return {
+    ...facts,
+    types: [
+      ...types,
+      appType('Repository`1', { methods: [m('Save')] }),
+      appType('HelperA', { methods: [m('Run')], references: ['App.HelperB'] }),
+      appType('HelperB', { methods: [m('Run')], references: ['App.HelperA'] }),
+    ],
+  };
+}
+
+const placed = place(withExtras());
+const col = (id: string) => placed.placements.get(id)?.column;
+const reason = (id: string) => placed.placements.get(id)?.reason;
+
+describe('placeColumns', () => {
+  it('places every type', () => {
+    const facts = withExtras();
+    expect([...placed.placements.keys()].sort()).toEqual(facts.types.map((t) => t.id).sort());
+    expect(placed.warnings).toEqual([]);
+  });
+
+  it('places classes by their kind role', () => {
+    expect(col('App.OrdersController')).toBe('entry');
+    expect(reason('App.OrdersController')).toBe('Entry: Controller');
+    expect(col('App.OrderService')).toBe('logic');
+    expect(col('App.CancelOrderHandler')).toBe('logic');
+    expect(col('App.OrderPolicy')).toBe('logic');
+    expect(col('App.OrderRepository')).toBe('data');
+    expect(reason('App.OrderRepository')).toBe('Data: Repository');
+  });
+
+  it('puts contracts and sent messages in Entry', () => {
+    expect(col('App.OrderDto')).toBe('entry');
+    expect(reason('App.OrderDto')).toBe('Entry: in OrdersController.Get');
+    expect(col('App.CancelOrderCommand')).toBe('entry');
+    expect(reason('App.CancelOrderCommand')).toBe('Entry: sent by OrdersController');
+  });
+
+  it('puts DbSet types, what they contain, and holders used only by repositories in Data', () => {
+    expect(col('App.OrderRecord')).toBe('data');
+    expect(reason('App.OrderRecord')).toBe('Data: DbSet on AppDbContext');
+    expect(col('App.OrderLineRecord')).toBe('data');
+    expect(reason('App.OrderLineRecord')).toBe('Data: inside OrderRecord');
+    expect(col('App.AppDb')).toBe('data');
+    expect(reason('App.AppDb')).toBe('Data: used by CustomerRepository');
+  });
+
+  it('puts domain entities in Logic', () => {
+    expect(col('App.Order')).toBe('logic');
+    expect(reason('App.Order')).toBe('Logic: domain type');
+  });
+
+  it('makes interfaces and base classes follow their implementations', () => {
+    expect(col('App.IOrderService')).toBe('logic');
+    expect(reason('App.IOrderService')).toBe('Logic: implemented by OrderService');
+    expect(col('App.IOrderRepository')).toBe('data');
+    expect(col('App.Repository`1')).toBe('data');
+    expect(reason('App.Repository`1')).toBe('Data: base of OrderRepository');
+  });
+
+  it('lets an override by id or by name win, flagged as overridden', () => {
+    const byId = place(folderAppFacts(), { 'App.OrderDto': 'data' });
+    expect(byId.placements.get('App.OrderDto')).toEqual({ column: 'data', reason: 'Data: set in conventions.json', overridden: true });
+    expect(byId.placements.get('App.OrdersController')!.overridden).toBe(false);
+    const byName = place(folderAppFacts(), { CustomerDto: 'logic' });
+    expect(byName.placements.get('App.CustomerDto')!.column).toBe('logic');
+  });
+
+  it('reports invalid and stale overrides and ignores them', () => {
+    const r = place(folderAppFacts(), { OrderDto: 'domain' as Column, GoneDto: 'data' });
+    expect(r.warnings).toEqual([
+      'conventions.json: columns.OrderDto: must be entry, logic or data',
+      'conventions.json: columns.GoneDto: no such type',
+    ]);
+    expect(r.placements.get('App.OrderDto')!.column).toBe('entry');
+  });
+
+  it('terminates on leftover cycles and puts them in Logic', () => {
+    expect(col('App.HelperA')).toBe('logic');
+    expect(col('App.HelperB')).toBe('logic');
+  });
+
+  it('recognises column values', () => {
+    expect(isColumn('entry')).toBe(true);
+    expect(isColumn('domain')).toBe(false);
+    expect(isColumn(1)).toBe(false);
+  });
+});
+
+describe('mergeConventions and columns', () => {
+  const prev = inferConventions(folderAppFacts(), NOW);
+  const fresh = inferConventions(folderAppFacts(), new Date('2026-12-01T00:00:00Z'));
+  it('keeps the columns object the user wrote', () => {
+    expect(mergeConventions({ ...prev, columns: { OrderDto: 'data' } }, fresh).columns).toEqual({ OrderDto: 'data' });
+  });
+  it('adds none when previous had none', () => {
+    expect(mergeConventions(prev, fresh).columns).toBeUndefined();
+  });
+});

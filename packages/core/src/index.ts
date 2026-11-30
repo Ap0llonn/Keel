@@ -10,6 +10,7 @@ export * from './conventions/merge.js';
 export * from './map/buildMap.js';
 export * from './map/state.js';
 export * from './map/parseMap.js';
+export * from './map/columns.js';
 export * from './plan/schema.js';
 export * from './plan/errors.js';
 export * from './plan/words.js';
