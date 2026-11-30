@@ -14,7 +14,7 @@ import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { StepInspector } from '../components/StepInspector';
 import { ViolationsPanel } from '../components/ViolationsPanel';
-import { fetchFlow, fetchMap, requestAnalyze, setStyle } from '../lib/api';
+import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
 import { modalOpen } from '../lib/dialog';
 import { canOpenFlow, drillReducer, needsFetch, storeFlow, trailLabel, type DrillFrame, type FlowCache } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
@@ -61,15 +61,6 @@ export default function Page() {
       setState(await requestAnalyze());
     } catch (e) {
       setConnError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
-  const changeStyle = useCallback(async (style: string) => {
-    try {
-      setState(await setStyle(style));
-      setMapError(null);
-    } catch (e) {
-      setMapError(`Style: ${e instanceof Error ? e.message : String(e)}`);
     }
   }, []);
 
@@ -209,7 +200,6 @@ export default function Page() {
         warningCount={warnings.length}
         warningsOpen={warningsOpen}
         onToggleWarnings={() => setWarningsOpen((o) => !o)}
-        onSetStyle={(style) => void changeStyle(style)}
         violationsOpen={violationsOpen && (map?.violations.length ?? 0) > 0}
         onToggleViolations={() => setViolationsOpen((o) => !o)}
         planning={{

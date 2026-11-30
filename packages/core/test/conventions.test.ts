@@ -159,15 +159,9 @@ describe('profile-driven conventions', () => {
   });
 });
 
-describe('mergeConventions architecture', () => {
-  const fresh = { ...conv, architecture: { style: 'layered', source: 'detected' as const } };
-  it('keeps a user-edited style, takes fresh otherwise', () => {
-    const edited = { ...conv, architecture: { style: 'clean', source: 'user-edited' as const } };
-    expect(mergeConventions(edited, fresh).architecture).toEqual({ style: 'clean', source: 'user-edited' });
-    const det = { ...conv, architecture: { style: 'clean', source: 'detected' as const } };
-    expect(mergeConventions(det, fresh).architecture).toEqual({ style: 'layered', source: 'detected' });
-  });
-  it('infers a detected style', () => {
-    expect(conv.architecture).toEqual({ style: 'clean', source: 'detected' });
+describe('conventions and the architecture style', () => {
+  it('does not store a style', () => {
+    expect('architecture' in conv).toBe(false);
+    expect('architecture' in mergeConventions(conv, conv)).toBe(false);
   });
 });

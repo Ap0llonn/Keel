@@ -14,8 +14,7 @@ const ArchitectureMapSchema = z.object({
     role: z.enum(['entry', 'orchestration', 'data-access', 'model', 'other']),
     depth: z.number().nullable(),
   })),
-  style: z.object({ id: z.string(), displayName: z.string(), source: z.enum(['detected', 'user-edited']) }),
-  styles: z.array(z.object({ id: z.string(), displayName: z.string() })),
+  style: z.object({ id: z.string(), displayName: z.string(), reason: z.string() }),
   columns: z.array(z.object({
     id: z.string(),
     label: z.string(),

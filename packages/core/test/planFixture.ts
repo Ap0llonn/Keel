@@ -39,8 +39,8 @@ export function setup(extraTypes: TypeFact[] = []) {
     }),
   };
   // Planning tests run against the Layered columns (entry / logic / data).
-  const conventions: Conventions = { ...inferConventions(facts, now), architecture: { style: 'layered', source: 'user-edited' } };
-  return { map: buildArchitectureMap(facts, conventions), conventions };
+  const conventions: Conventions = inferConventions(facts, now);
+  return { map: buildArchitectureMap(facts, conventions, { style: 'layered' }), conventions };
 }
 
 /** A TypeScript-flavoured profile: Promise wrapping with no method suffix, `T[]` lists, `$` identifiers. */

@@ -1,11 +1,11 @@
 import type { FactsDocument, MethodFact, TypeFact } from '../facts/schema.js';
 import { clusterTypes } from '../clustering/cluster.js';
-import { detectStyle } from '../styles/detect.js';
+import { detectStyleWithReason } from '../styles/detect.js';
 import { overridesByStyle } from '../styles/overrides.js';
 import { placeInStyle } from '../styles/place.js';
 import { rowsInStyle } from '../styles/rows.js';
 import { checkRules, type Violation } from '../styles/rules.js';
-import { DEFAULT_STYLE_ID, STYLES, styleById, type Style, type StyleColumn } from '../styles/schema.js';
+import { DEFAULT_STYLE_ID, styleById, type Style, type StyleColumn } from '../styles/schema.js';
 import { isLayerColumn, placeColumns } from './columns.js';
 import type { Conventions } from '../conventions/schema.js';
 import { buildTypeGraph } from '../graph/buildGraph.js';
@@ -16,7 +16,7 @@ import { detectSlices } from '../slices/detectSlices.js';
 export const OTHER_ROW = 'Other';
 
 /** Bump whenever map semantics change, so cached maps from older builds are re-analyzed. */
-export const MAP_SCHEMA_VERSION = 6;
+export const MAP_SCHEMA_VERSION = 7;
 
 /** A method as the map shows it: no flow, only whether one exists (flows come from the facts). */
 export type MapMethod = Omit<MethodFact, 'flow'> & { hasFlow: boolean };
@@ -67,10 +67,8 @@ export interface ArchitectureMap {
   solutionPath: string;
   diagnostics: string[];
   lanes: Layer[];
-  /** The style the map is built in. */
-  style: { id: string; displayName: string; source: 'detected' | 'user-edited' };
-  /** Every built-in style, for choosing another. */
-  styles: { id: string; displayName: string }[];
+  /** The style the map is built in: always the one detected from the code, with why. */
+  style: { id: string; displayName: string; reason: string };
   columns: MapColumn[];
   rows: { name: string }[];
   nodes: MapNode[];
@@ -80,23 +78,21 @@ export interface ArchitectureMap {
 }
 
 /**
- * The style the conventions choose. An absent one (conventions written before styles existed) is
- * detected from the facts; an unknown one is Layered with a warning.
+ * The style the map is built in: the one detected from the code. `options.style` (tests and internal
+ * callers only) wins when it names a known style.
  */
-export function resolveStyle(conventions: Conventions, facts: FactsDocument): { style: Style; warning: string | null } {
-  const id = conventions.architecture?.style;
-  const fallback = styleById(DEFAULT_STYLE_ID)!;
-  if (id === undefined) return { style: styleById(detectStyle(facts)) ?? fallback, warning: null };
-  const style = styleById(id);
-  if (style) return { style, warning: null };
-  return { style: fallback, warning: `conventions.json: architecture.style: no style "${id}"; showing ${fallback.displayName}` };
+export function resolveStyle(facts: FactsDocument, options?: { style?: string }): { style: Style; reason: string } {
+  const given = options?.style !== undefined ? styleById(options.style) : undefined;
+  const detected = detectStyleWithReason(facts);
+  if (given) return { style: given, reason: given.id === detected.id ? detected.reason : `Set explicitly: ${given.displayName}` };
+  return { style: styleById(detected.id) ?? styleById(DEFAULT_STYLE_ID)!, reason: detected.reason };
 }
 
-export function buildArchitectureMap(facts: FactsDocument, conventions: Conventions): ArchitectureMap {
+export function buildArchitectureMap(facts: FactsDocument, conventions: Conventions, options?: { style?: string }): ArchitectureMap {
   const profile = profileOf(conventions);
   const graph = buildTypeGraph(facts, profile);
   const clusters = clusterTypes(facts, profile);
-  const { style, warning: styleWarning } = resolveStyle(conventions, facts);
+  const { style, reason: styleReason } = resolveStyle(facts, options);
   const byStyle = overridesByStyle(conventions);
   const own = byStyle[style.id] ?? {};
   // Styles whose columns are the layer columns take their overrides in the layer placement.
@@ -183,13 +179,11 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
       ...facts.diagnostics,
       ...(conventions.profile?.warnings ?? []).map((w) => `Profile: ${w}`),
       ...columnWarnings,
-      ...(styleWarning ? [styleWarning] : []),
       ...styleWarnings,
       ...otherOverrides,
     ],
     lanes: conventions.layers,
-    style: { id: style.id, displayName: style.displayName, source: conventions.architecture?.source ?? 'detected' },
-    styles: STYLES.map((s) => ({ id: s.id, displayName: s.displayName })),
+    style: { id: style.id, displayName: style.displayName, reason: styleReason },
     columns: style.columns.map((c) => ({ id: c.id, label: c.label, subtitle: c.subtitle, role: c.role })),
     rows,
     nodes,

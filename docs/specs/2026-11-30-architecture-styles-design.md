@@ -1,5 +1,7 @@
 # Keel — Architecture Styles and Rules — Design
 
+> Revised 2026-11-30 at the user's request: the style is detected from the code and cannot be changed, so the map stays faithful to the codebase.
+
 *Date: 2026-11-30. Status: awaiting approval. First of three projects: (1) architecture styles + rules (this document), (2) richer violation tooling if needed after (1) ships, (3) templates that generate an app skeleton in a chosen style. (3) builds on the style definitions defined here.*
 
 ## Intent
@@ -11,12 +13,12 @@ Keel draws every repo the same way: three columns (Entry, Logic, Data), one row 
 - **plan new work in that style**, through the existing slice planning;
 - later (project 3), **generate a new app's skeleton** from the same style definition.
 
-The first two styles are **Clean Architecture** and **vertical slices**, chosen by the user. The current Entry/Logic/Data layout stays as a third style, **layered**, and is the default.
+The first two styles are **Clean Architecture** and **vertical slices**, detected from the code. The current Entry/Logic/Data layout stays as a third style, **layered**, and is the default.
 
 ## Goals
 
 1. **Styles are data.** A style is a JSON definition in `packages/core/src/styles/` (like `profiles/csharp.json`), validated by a Zod schema. It describes the style's columns, how a type is placed in a column, where rows come from, and which dependencies are allowed. Three built-in styles: `layered`, `clean`, `vertical-slices`. Adding a style is adding a file; no code per style.
-2. **One style per repo.** It is guessed at analysis, stored in `.keel/conventions.json`, shown in the header, and changeable from a header menu. Changing it rebuilds the map from cached facts (no .NET run), like "Move to" does today.
+2. **One style per repo, always detected from the code.** The style is never chosen: it is detected from the facts each time the map is built, and shown read-only in the header with the reason it was detected (for example "Projects CleanApi.Application, CleanApi.Domain, CleanApi.Infrastructure").
 3. **Clean Architecture view.** Four columns: Presentation, Application, Domain, Infrastructure. Types are placed by the **project** or **namespace** they live in. Rows stay the slices detected today (Order, Product, User). An interface in Application implemented in Infrastructure is drawn as two cards linked by `implements`, not as one pair card; pair cards still apply when interface and class sit in the same column (pairing already requires the same column).
 4. **Vertical slices view.** Columns stay Entry / Logic / Data (placement as today). Rows come from **feature folders**: the folder right under a feature root (`Features/Orders/...` → row "Orders"). Types under a shared root (`Shared/`, `Common/`) go to a "Shared" row. Everything else goes to "Other".
 5. **Rules and violations.** Each style lists allowed dependencies between its columns, and whether slice rows may depend on each other. Core checks every map edge against the current style and records the violations. The map draws violating links in red; a header counter "N violations" opens a list; each violation says which rule it breaks in one line ("Domain must not depend on Infrastructure: Order uses OrderRepository"). The inspector lists the selected type's violations.
@@ -27,13 +29,13 @@ The first two styles are **Clean Architecture** and **vertical slices**, chosen 
 **Anti-goals:**
 - A style or rule hard-coded in TypeScript (breaks Goal 1 and project 3).
 - A violation shown without the rule it breaks.
-- A repo flooded with red because the guessed style is wrong, with no obvious way to change it (the header menu is the way; the counter sits next to it).
+- A repo flooded with red because the detected style is not the one the team intended: the map shows what the code does, and the header says why the style was detected.
 - Losing manual column overrides when switching style and back.
 
 ## Constraints
 
 - Placement, rows and violations are computed in `packages/core` (pure) while building the map. Only core sees projects, namespaces and files. The web app lays out and colours what core returns.
-- Map schema bumps 5 → 6. `conventions.json` keeps `schemaVersion: 1`; new fields are optional, and the old flat `columns` object is read as overrides for `layered`.
+- Map schema bumps 5 → 6 (and 6 → 7 when the style became read-only). `conventions.json` keeps `schemaVersion: 1`; new fields are optional, and the old flat `columns` object is read as overrides for `layered`.
 - The `Column` type stops being the union `'entry' | 'logic' | 'data'`: a column is a string id defined by the current style. Code that lists the three columns (`COLUMNS`, `COLUMN_LABEL`, `COLUMN_ROLE`, the inspector's "Move to" options, the layout) reads them from the map instead.
 - Language-neutral: matchers work on project names, namespaces and repo-relative file paths, which every analyzer records.
 
@@ -104,24 +106,22 @@ The first two styles are **Clean Architecture** and **vertical slices**, chosen 
 
 **Rules:** `columns` maps each column to the columns it may depend on (its own column is always allowed); `null` means no column rule. An edge breaks a column rule when `from`'s column ≠ `to`'s column and `to`'s column is not listed for `from`'s. `rowsIndependent: true`: an edge from one slice row to another slice row is a violation; edges to or from "Shared" and "Other" are not. All edge kinds count (`uses`, `implements`, `inherits`, `dispatches`): Infrastructure implementing an Application interface is an Infrastructure → Application dependency, which Clean allows. Only edges between two analysed map nodes are checked: planned nodes and "not in the map" placeholders never produce violations. Composition-root wiring (`Program.cs` registrations) is not a type edge, so it needs no exemption.
 
-**Detection** (at analyze, only when the user has not chosen a style): styles with a `detect` block are tried in file order (`clean`, then `vertical-slices`); `projects` regexes count matching distinct project names, `folders` regexes count matching type files; the first style with at least `minMatches` wins; otherwise `layered`.
+**Detection** (each time the map is built): styles with a `detect` block are tried in file order (`clean`, then `vertical-slices`); `projects` regexes count matching distinct project names, `folders` regexes count matching type files; the first style with at least `minMatches` wins; otherwise `layered`.
 
 ### Conventions (`.keel/conventions.json`)
 
 ```
-architecture?: { style: string, source: 'detected' | 'user-edited' }   // absent → detect on next analyze
 columns?: Record<string, Record<string, string>>                       // style id → { type id or name → column id }
 ```
 
-The old flat form `{ "<type>": "entry" }` is read as `{ "layered": { ... } }` and written back in the new form. A re-analysis keeps `architecture` when its source is `user-edited`, and keeps `columns` as written. An override naming a column the style does not have is ignored with a map diagnostic.
+The old flat form `{ "<type>": "entry" }` is read as `{ "layered": { ... } }` and written back in the new form. There is no `architecture` field: an old file that still has one is read and the field ignored. A re-analysis keeps `columns` as written. An override naming a column the style does not have is ignored with a map diagnostic.
 
-### Map (schema 6)
+### Map (schema 7)
 
 ```
 ArchitectureMap {
   ...as today
-  style: { id: string, displayName: string, source: 'detected' | 'user-edited' }
-  styles: { id: string, displayName: string }[]          // for the header menu
+  style: { id: string, displayName: string, reason: string }   // always the detected style
   columns: { id: string, label: string, subtitle: string | null }[]   // replaces Column[]
   violations: Violation[]
 }
@@ -133,12 +133,12 @@ Violation { from: string, to: string, edgeKind: MapEdge['kind'], rule: 'column' 
 
 ### Server and MCP
 
-- `PUT /api/style { style }` writes `architecture` (source `user-edited`) and returns the rebuilt map state, like `PUT /api/column`. The column endpoint writes under the current style's key.
+- The column endpoint (`PUT /api/columns`) writes under the detected style's key.
 - `get_brief` adds an "Architecture" section: style name, columns with their placement in a few words, the rules in plain sentences, and the current violations whose `from` or `to` is in the plan's slice.
 
 ## The view (web)
 
-- **Header:** a style menu ("Clean Architecture ▾") next to the solution name, then a violations counter ("3 violations", red; hidden at 0). The counter toggles a panel listing violations grouped by rule; clicking one selects its `from` type.
+- **Header:** a read-only style label ("Clean Architecture", tooltip "Detected: <reason>") next to the solution name, then a violations counter ("3 violations", red; hidden at 0). The counter toggles a panel listing violations grouped by rule; clicking one selects its `from` type.
 - **Layout:** columns and their labels come from `map.columns`; the "+" slot of a planned row offers kinds whose role is in the column's `planRoles` (planned components are placed by those roles; project and namespace rules do not apply to planned components).
 - **Edges:** an edge with a violation is solid red, with the message as its tooltip; it stays red on shared copies (copies keep the edge's flags).
 - **Inspector:** the column line shows the style's column label and reason; "Move to" lists the style's columns; a "Violations" section lists the selected type's violations.
@@ -148,7 +148,7 @@ Violation { from: string, to: string, edgeKind: MapEdge['kind'], rule: 'column' 
 - **Core, style schema:** the three built-in files validate; a style with a rule naming an unknown column is rejected.
 - **Core, CleanApi with `clean`:** OrdersController → presentation, OrderSupervisor and IOrderRepository → application, Order → domain, OrderRepository and Repository<T> → infrastructure; zero violations. A synthetic facts case where a Domain type uses an Infrastructure type yields exactly one column violation with the expected message. `layered` on both fixtures yields zero violations.
 - **Core, FolderApi with `vertical-slices`:** rows Customers, Orders, Shared; a synthetic edge Orders → Customers yields one rows violation; Orders → Shared yields none.
-- **Core, detection:** CleanApi → `clean`; FolderApi → `vertical-slices`; a repo with neither → `layered`; a `user-edited` style survives re-analysis.
+- **Core, detection:** CleanApi → `clean`; FolderApi → `vertical-slices`; a repo with neither → `layered`; each result carries its reason.
 - **Core, overrides:** an old flat `columns` file is read as `layered` overrides; switching to `clean` and back keeps them.
 - **Web:** layout with four columns; red edges and counter from `violations`; style switch calls the endpoint and redraws.
 

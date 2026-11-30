@@ -47,7 +47,7 @@ describe('styles', () => {
   });
 });
 
-import { detectStyle, overridesByStyle, withOverride } from '../src/index.js';
+import { detectStyle, detectStyleWithReason, overridesByStyle, withOverride } from '../src/index.js';
 import { chainFacts as chainFactsX } from './fixtures.js';
 import { folderAppFacts as folderAppFactsX } from './folderAppFixture.js';
 import { makeFacts as makeFactsX, makeType as makeTypeX } from './helpers.js';
@@ -59,6 +59,23 @@ describe('detectStyle', () => {
     expect(detectStyle(folderAppFactsX())).toBe('vertical-slices');
     const flat = makeFactsX({ types: [makeTypeX({ name: 'A', id: 'App.A', project: 'App', file: 'A.cs' })] });
     expect(detectStyle(flat)).toBe('layered');
+  });
+});
+
+describe('detectStyleWithReason', () => {
+  it('names the matching projects for Clean', () => {
+    expect(detectStyleWithReason(chainFactsX())).toEqual({
+      id: 'clean', reason: 'Projects CleanApi.Application, CleanApi.Domain, CleanApi.Infrastructure',
+    });
+  });
+  it('counts the types in feature folders', () => {
+    const r = detectStyleWithReason(folderAppFactsX());
+    expect(r.id).toBe('vertical-slices');
+    expect(r.reason).toMatch(/^\d+ types in feature folders \(Features\/\w+(, Features\/\w+)*\)$/);
+  });
+  it('explains the default', () => {
+    const flat = makeFactsX({ types: [makeTypeX({ name: 'A', id: 'App.A', project: 'App', file: 'A.cs' })] });
+    expect(detectStyleWithReason(flat)).toEqual({ id: 'layered', reason: 'No Clean Architecture projects or feature folders found' });
   });
 });
 

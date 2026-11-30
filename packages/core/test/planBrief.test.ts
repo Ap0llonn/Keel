@@ -144,8 +144,8 @@ describe('buildBrief architecture section', () => {
   const build = (style: string, patch: (m: ReturnType<typeof setup>['map']) => ReturnType<typeof setup>['map'] = (m) => m) => {
     const { conventions } = setup();
     const f = chainFacts();
-    const c = { ...conventions, architecture: { style, source: 'user-edited' as const } };
-    const map = patch(buildArchitectureMap(f, c));
+    const c = conventions;
+    const map = patch(buildArchitectureMap(f, c, { style }));
     const plan = createSlicePlan({ slice: 'Order', ops: ['get'], now }, map, c, []);
     const details = planDetails(plan, c, map, new Set());
     return { map, details, brief: buildBrief(details, CSHARP_PROFILE) };

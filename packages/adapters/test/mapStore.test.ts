@@ -12,8 +12,7 @@ const node = (id: string, column: string): ArchitectureMap['nodes'][number] => (
 const map: ArchitectureMap = {
   schemaVersion: MAP_SCHEMA_VERSION, generatedAt: '2026-11-29T00:00:00.000Z', solutionPath: 'A.sln', diagnostics: [],
   lanes: [],
-  style: { id: 'clean', displayName: 'Clean Architecture', source: 'detected' },
-  styles: [{ id: 'clean', displayName: 'Clean Architecture' }, { id: 'layered', displayName: 'Layered' }],
+  style: { id: 'clean', displayName: 'Clean Architecture', reason: 'Projects A.Application, A.Domain' },
   columns: [
     { id: 'application', label: 'Application', subtitle: 'use cases', role: 'orchestration' },
     { id: 'domain', label: 'Domain', subtitle: null, role: 'model' },

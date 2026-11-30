@@ -315,13 +315,12 @@ describe('planned node columns', () => {
 });
 
 describe('plans in an architecture style', () => {
-  const inStyle = (c: Conventions, style: string): Conventions => ({ ...c, architecture: { style, source: 'user-edited' } });
   const bare = { ...setup().map, nodes: [] as MapNode[] };
 
   it('puts a planned Repository in the clean infrastructure column, counting classes only', () => {
     const { map, conventions } = setup();
     const f = chainFacts();
-    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    const clean = buildArchitectureMap(f, inferConventions(f, now), { style: 'clean' });
     const kind = clean.nodes.find((n) => n.name === 'UserRepository')!.kind!;
     expect(clean.nodes.some((n) => n.kind === kind && n.typeKind === 'interface')).toBe(true);
     expect(plannedColumn(clean, kind, conventions)).toBe('infrastructure');
@@ -331,7 +330,7 @@ describe('plans in an architecture style', () => {
   it('falls back to the role column when no node has the kind', () => {
     const { map, conventions } = setup();
     const f = chainFacts();
-    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    const clean = buildArchitectureMap(f, inferConventions(f, now), { style: 'clean' });
     const lanes = [{ kind: 'Repository', role: 'data-access' as const, depth: 3 }];
     const noNodes = (m: ArchitectureMap): ArchitectureMap => ({ ...m, nodes: [], lanes });
     expect(plannedColumn(noNodes(clean), 'Repository', conventions)).toBe('infrastructure');
@@ -341,7 +340,7 @@ describe('plans in an architecture style', () => {
   it('puts a missing reference in the style tie column', () => {
     const { conventions, plan } = fixture();
     const f = chainFacts();
-    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    const clean = buildArchitectureMap(f, inferConventions(f, now), { style: 'clean' });
     expect(tieColumn(clean)).toBe('application');
     expect(tieColumn({ ...bare, style: { ...bare.style, id: 'mystery' } })).toBe('logic');
     const gone = mergePlansIntoMap({ ...clean, nodes: clean.nodes.filter((n) => n.id !== REPO) }, [plan], conventions);
@@ -351,7 +350,7 @@ describe('plans in an architecture style', () => {
   it('sends ties and unknown kinds to the style tie column', () => {
     const { map, conventions } = setup();
     const f = chainFacts();
-    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    const clean = buildArchitectureMap(f, inferConventions(f, now), { style: 'clean' });
     expect(plannedColumn(clean, 'Nothing', conventions)).toBe('application');
     expect(plannedColumn({ ...bare, style: { ...map.style, id: 'mystery' } }, 'Nothing', conventions)).toBe('logic');
   });

@@ -47,7 +47,7 @@ export async function handleColumnRoute(
       return json(res, 500, { error: e instanceof ConventionsFileError ? e.message : 'Could not read the conventions' });
     }
     if (!facts || !conventions) return json(res, 409, { error: 'Re-analyze once to enable moving types' });
-    const { style } = resolveStyle(conventions, facts);
+    const { style } = resolveStyle(facts);
     const ids = style.columns.map((c) => c.id);
     if (column !== null && (typeof column !== 'string' || !ids.includes(column))) {
       return json(res, 400, { error: `column must be one of ${ids.join(', ')} or null` });

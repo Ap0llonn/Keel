@@ -182,13 +182,15 @@ describe('PUT /api/columns', () => {
     }
   });
 
-  it('validates and stores moves under the current style', async () => {
+  it('validates and stores moves under the detected style', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sp-col-clean-'));
     const c = new AnalysisController(async () => baseMap, baseMap);
     const s = await start(root, c);
     try {
-      await writeFacts(root, facts);
-      await writeConventions(root, { ...inferConventions(facts, new Date('2026-11-29T00:00:00Z')), architecture: { style: 'clean', source: 'user-edited' } });
+      const projects = { OrdersController: 'App.Api', CustomersController: 'App.Api', OrderService: 'App.Application', CustomerService: 'App.Application', OrderDto: 'App.Domain' };
+      const cleanFacts = { ...facts, types: facts.types.map((ty) => ({ ...ty, project: projects[ty.name as keyof typeof projects] })) };
+      await writeFacts(root, cleanFacts);
+      await writeConventions(root, inferConventions(cleanFacts, new Date('2026-11-29T00:00:00Z')));
       const ok = await put({ typeId: 'App.OrderDto', column: 'domain' }, H, s.url);
       expect(ok.status).toBe(200);
       const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
@@ -202,7 +204,7 @@ describe('PUT /api/columns', () => {
     }
   });
 
-  it('validates against the detected style when the conventions name none', async () => {
+  it('validates against the detected style even when an old conventions file names another', async () => {
     const root = await mkdtemp(join(tmpdir(), 'sp-col-nostyle-'));
     const c = new AnalysisController(async () => baseMap, baseMap);
     const s = await start(root, c);
@@ -210,39 +212,15 @@ describe('PUT /api/columns', () => {
       const projects = { OrdersController: 'App.Api', CustomersController: 'App.Api', OrderService: 'App.Application', CustomerService: 'App.Application', OrderDto: 'App.Domain' };
       const cleanFacts = { ...facts, types: facts.types.map((ty) => ({ ...ty, project: projects[ty.name as keyof typeof projects] })) };
       await writeFacts(root, cleanFacts);
-      const { architecture: _drop, ...conventions } = inferConventions(cleanFacts, new Date('2026-11-29T00:00:00Z'));
-      await writeConventions(root, conventions);
+      const conventions = { ...inferConventions(cleanFacts, new Date('2026-11-29T00:00:00Z')), architecture: { style: 'layered', source: 'user-edited' } };
+      await writeConventions(root, conventions as never);
       const bad = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
       expect(bad.status).toBe(400);
       const ok = await put({ typeId: 'App.OrderDto', column: 'domain' }, H, s.url);
       expect(ok.status).toBe(200);
-      expect((await ok.json()).map.style).toMatchObject({ id: 'clean', source: 'detected' });
+      expect((await ok.json()).map.style).toMatchObject({ id: 'clean' });
       const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
       expect(written.columns).toEqual({ clean: { 'App.OrderDto': 'domain' } });
-    } finally {
-      s.close();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  it('validates against Layered when the conventions name an unknown style', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sp-col-unknown-'));
-    const c = new AnalysisController(async () => baseMap, baseMap);
-    const s = await start(root, c);
-    try {
-      await writeFacts(root, facts);
-      await writeConventions(root, { ...inferConventions(facts, new Date('2026-11-29T00:00:00Z')), architecture: { style: 'hexagonal', source: 'user-edited' } });
-      const bad = await put({ typeId: 'App.OrderDto', column: 'domain' }, H, s.url);
-      expect(bad.status).toBe(400);
-      expect((await bad.json()).error).toBe('column must be one of entry, logic, data or null');
-      const ok = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
-      expect(ok.status).toBe(200);
-      const body = await ok.json();
-      expect(body.map.style.id).toBe('layered');
-      expect(body.map.diagnostics).toContain('conventions.json: architecture.style: no style "hexagonal"; showing Layered');
-      const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
-      expect(written.columns).toEqual({ layered: { 'App.OrderDto': 'data' } });
-      expect(written.architecture).toEqual({ style: 'hexagonal', source: 'user-edited' });
     } finally {
       s.close();
       await rm(root, { recursive: true, force: true });

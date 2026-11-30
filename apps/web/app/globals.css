@@ -62,7 +62,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .warnings { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 10; max-width: min(720px, 90%); background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 6px; padding: 8px 12px; box-shadow: 0 4px 18px rgb(0 0 0 / 0.12); }
 .warnings li { margin: 2px 0; font-family: var(--mono); font-size: 12px; }
 .warnings ul { margin: 0; padding-left: 16px; }
-.field.style-select { width: auto; max-width: 200px; }
+.style-label { color: var(--text); font-size: 12px; font-weight: 600; cursor: help; }
 .violations-toggle { border: none; background: none; color: var(--danger); font-weight: 600; padding: 4px 6px; }
 .violations-toggle[aria-expanded="true"] { text-decoration: underline; }
 .violations { position: absolute; top: 8px; left: 16px; right: 16px; z-index: 10; max-height: 60%; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--danger); border-radius: 6px; padding: 8px 12px; box-shadow: 0 4px 18px rgb(0 0 0 / 0.12); }

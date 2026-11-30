@@ -38,20 +38,6 @@ export async function setColumn(typeId: string, column: string | null): Promise<
   return (await res.json()) as MapState;
 }
 
-/** Rebuilds the map in another architecture style (saved in conventions.json); returns the refreshed map. */
-export async function setStyle(style: string): Promise<MapState> {
-  const res = await fetch('/api/style', {
-    method: 'PUT',
-    headers: { 'x-keel': '1', 'content-type': 'application/json' },
-    body: JSON.stringify({ style }),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(body.error ?? `Server answered ${res.status}`);
-  }
-  return (await res.json()) as MapState;
-}
-
 /** A type's method flows, read from the cached facts. */
 export async function fetchFlow(typeId: string): Promise<TypeFlows> {
   const res = await fetch(`/api/flow?type=${encodeURIComponent(typeId)}`, { cache: 'no-store' });

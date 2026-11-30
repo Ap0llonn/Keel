@@ -43,6 +43,4 @@ export interface Conventions {
   sliceTemplate: (SliceTemplate & { source: Source }) | null;
   /** Manual map columns, keyed by type id or type name; owned by the user, kept on re-analysis. */
   columns?: Record<string, Record<string, string>> | Record<string, string>;
-  /** The chosen architecture style; `detected` is refreshed on re-analysis, `user-edited` is kept. */
-  architecture?: { style: string; source: 'detected' | 'user-edited' };
 }

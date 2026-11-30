@@ -23,9 +23,8 @@ const CLEAN_COLUMNS: MapColumn[] = [
 
 function mapOf(nodes: MapNode[], rows = ['Product', 'User', 'Other']): ArchitectureMap {
   return {
-    schemaVersion: 6, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [], violations: [],
-    style: { id: 'layered', displayName: 'Layered', source: 'detected' },
-    styles: [{ id: 'layered', displayName: 'Layered' }, { id: 'clean', displayName: 'Clean Architecture' }],
+    schemaVersion: 7, generatedAt: '', solutionPath: 'A.sln', diagnostics: [], edges: [], violations: [],
+    style: { id: 'layered', displayName: 'Layered', reason: 'No Clean Architecture projects or feature folders found' },
     columns: LAYERED_COLUMNS,
     lanes: [
       { kind: 'Controller', role: 'entry', depth: 0 },
@@ -63,7 +62,7 @@ describe('layoutMap', () => {
         node({ id: 'Order', lane: null, row: 'User', column: 'domain' }),
         node({ id: 'OrderRepository', lane: 'Repository', row: 'User', column: 'infrastructure' }),
       ]),
-      style: { id: 'clean', displayName: 'Clean Architecture', source: 'detected' },
+      style: { id: 'clean', displayName: 'Clean Architecture', reason: 'Projects A.Application, A.Domain' },
       columns: CLEAN_COLUMNS,
     };
     const { columns, nodes } = layoutMap(clean);
