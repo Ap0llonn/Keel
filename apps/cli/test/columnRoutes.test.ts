@@ -163,6 +163,25 @@ describe('PUT /api/columns', () => {
     }
   });
 
+  it('treats a hand-edited columns value that is not an object as empty', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sp-col-bad-'));
+    const c = new AnalysisController(async () => baseMap, baseMap);
+    const s = await start(root, c);
+    try {
+      await writeFacts(root, facts);
+      for (const columns of ['data', ['logic']]) {
+        await writeConventions(root, { ...inferConventions(facts, new Date('2026-11-29T00:00:00Z')), columns } as never);
+        const r = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
+        expect(r.status).toBe(200);
+        const written = JSON.parse(await readFile(join(root, '.planner', 'conventions.json'), 'utf8'));
+        expect(written.columns).toEqual({ 'App.OrderDto': 'data' });
+      }
+    } finally {
+      s.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('answers 409 while an analysis is running', async () => {
     let release!: (m: ArchitectureMap) => void;
     const c = new AnalysisController(() => new Promise<ArchitectureMap>((r) => (release = r)), baseMap);

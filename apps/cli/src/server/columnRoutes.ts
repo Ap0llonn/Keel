@@ -61,7 +61,9 @@ export async function handleColumnRoute(
     if (!facts.types.some((t) => t.id === typeId)) return json(res, 404, { error: `No type ${typeId} in the last analysis` });
 
     const { columns: previous, ...rest } = conventions;
-    const columns: Record<string, Column> = { ...previous };
+    // A hand-edited `columns` that is not a plain object (a string, an array) counts as empty.
+    const plain = typeof previous === 'object' && previous !== null && !Array.isArray(previous);
+    const columns: Record<string, Column> = plain ? { ...previous } : {};
     if (column === null) delete columns[typeId];
     else columns[typeId] = column as Column;
     const next = Object.keys(columns).length > 0 ? { ...rest, columns } : rest;
