@@ -32,6 +32,16 @@ export function edgeViolations(
   return realIds(edge.from).flatMap((f) => realIds(edge.to).flatMap((t) => index.get(violationKey(f, t, edge.kind)) ?? []));
 }
 
+/**
+ * How a drawn edge that breaks rules looks: the `violation` edge type (MapView), whose SVG title shows the
+ * messages when hovering the red path or its label; `null` for an edge that breaks none.
+ */
+export function violationEdge(broken: Violation[], text: string | undefined) {
+  if (broken.length === 0) return null;
+  const messages = broken.map((v) => v.message).join('\n');
+  return { type: 'violation', className: 'violation', label: text ?? '⚠', ariaLabel: messages, data: { messages } };
+}
+
 /** The violations a type takes part in, as the source or the target. */
 export function violationsOf(map: Pick<ArchitectureMap, 'violations'>, typeId: string): Violation[] {
   return map.violations.filter((v) => v.from === typeId || v.to === typeId);

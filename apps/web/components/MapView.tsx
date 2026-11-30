@@ -1,8 +1,8 @@
 'use client';
 
 import {
-  Background, Controls, Handle, MiniMap, Position, ReactFlow, useReactFlow,
-  type Connection, type Edge, type Node, type NodeProps,
+  Background, Controls, Handle, MiniMap, Position, ReactFlow, SmoothStepEdge, useReactFlow,
+  type Connection, type Edge, type EdgeProps, type Node, type NodeProps,
 } from '@xyflow/react';
 import { createPortal } from 'react-dom';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -11,7 +11,7 @@ import { columnStackIndex, edgeHandles, HEADER_H, LANE_W, layoutMap, NODE_H, NOD
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
-import { edgeViolations, violationIndex } from '../lib/violations';
+import { edgeViolations, violationEdge, violationIndex } from '../lib/violations';
 
 /** `iface`: the interface shown on the same card (see lib/pairs). */
 /** `alsoIn`: the other rows a shared type is drawn in (see lib/shared), null when it is drawn once. */
@@ -177,6 +177,17 @@ function SlotNode({ data }: NodeProps<Node<SlotData>>) {
 
 const nodeTypes = { type: TypeNode, band: BandNode, column: ColumnNode, slot: SlotNode };
 
+/** A smoothstep edge that breaks a rule; the SVG title on its group shows the messages over the path and the label. */
+function ViolationEdge(props: EdgeProps) {
+  return (
+    <>
+      <title>{(props.data as { messages?: string } | undefined)?.messages}</title>
+      <SmoothStepEdge {...props} />
+    </>
+  );
+}
+const edgeTypes = { violation: ViolationEdge };
+
 /** Re-fits the view when `fitKey` changes (focus mode on/off, another plan focused). */
 function FitOnChange({ fitKey }: { fitKey: string }) {
   const { fitView } = useReactFlow();
@@ -275,10 +286,10 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       const to = positions.get(e.to);
       const active = selectedId !== null && (real(e.from) === selectedId || real(e.to) === selectedId);
       const planned = e.kind === 'planned';
-      const broken = edgeViolations(index, real, interfaceOf, e);
-      const violation = broken.length > 0;
       const text = planned && e.payload ? e.payload : e.kind === 'dispatches' && active ? 'sends' : undefined;
-      const messages = broken.map((v) => v.message).join('\n');
+      // A broken rule draws a violation edge with a "⚠" label; hovering it shows the messages.
+      const broken = violationEdge(edgeViolations(index, real, interfaceOf, e), text);
+      const violation = broken !== null;
       return {
         id: `${e.from}>${e.to}>${e.kind}>${i}`,
         source: e.from,
@@ -286,10 +297,9 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
         ...(from && to ? edgeHandles(from, to, Math.abs(stack.get(e.from)! - stack.get(e.to)!) === 1) : {}),
         type: 'smoothstep',
         animated: active,
-        // A broken rule shows a "⚠" label whose tooltip (SVG title) holds the messages.
-        label: violation ? <>{text ?? '⚠'}<title>{messages}</title></> : text,
-        ariaLabel: violation ? messages : undefined,
-        className: violation ? 'violation' : planned ? 'planned-edge' : undefined,
+        label: text,
+        className: planned ? 'planned-edge' : undefined,
+        ...broken,
         style: {
           // A violation is solid; its red stroke comes from the .violation class (globals.css).
           strokeDasharray: violation ? undefined : planned ? '6 4' : e.kind === 'implements' ? '5 4' : e.kind === 'inherits' ? '2 3' : e.kind === 'dispatches' ? '1 4' : undefined,
@@ -308,6 +318,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodeClick={(_, n) => n.type === 'type' && onSelect(origin(n.id))}
         onNodeDoubleClick={(_, n) => n.type === 'type' && onOpen(origin(n.id))}
         onPaneClick={() => onSelect(null)}

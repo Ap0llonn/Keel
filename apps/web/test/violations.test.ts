@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Violation } from '@keel/core';
-import { edgeViolations, groupByRule, violationIndex, violationKey, violationsOf } from '../lib/violations';
+import { edgeViolations, groupByRule, violationEdge, violationIndex, violationKey, violationsOf } from '../lib/violations';
 
 const v = (from: string, to: string, rule: Violation['rule'], edgeKind: Violation['edgeKind'] = 'uses'): Violation => ({
   from, to, edgeKind, rule, message: `${from} ${edgeKind} ${to}`,
@@ -52,5 +52,17 @@ describe('edgeViolations', () => {
   it('finds a violation on an edge between copies of shared types', () => {
     expect(edgeViolations(index, realOf, interfaceOf, { from: 'OrderService@Orders', to: 'Customer@Orders', kind: 'uses' })).toEqual([rowsV]);
     expect(edgeViolations(index, realOf, interfaceOf, { from: 'Customer@Orders', to: 'OrderService@Orders', kind: 'uses' })).toEqual([]);
+  });
+});
+
+describe('violationEdge', () => {
+  it('draws a broken edge as a violation edge carrying the messages for its tooltip', () => {
+    const a = v('A', 'B', 'column');
+    const b = v('A', 'B', 'rows');
+    expect(violationEdge([a, b], undefined)).toEqual({
+      type: 'violation', className: 'violation', label: '⚠', ariaLabel: 'A uses B\nA uses B', data: { messages: 'A uses B\nA uses B' },
+    });
+    expect(violationEdge([a], 'sends')!.label).toBe('sends');
+    expect(violationEdge([], 'sends')).toBeNull();
   });
 });
