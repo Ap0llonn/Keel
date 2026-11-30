@@ -190,7 +190,7 @@ textarea.field { resize: vertical; }
 .activity-head { display: flex; justify-content: space-between; gap: 8px; }
 .activity-by { font-weight: 600; }
 
-.slot-menu { position: absolute; top: 100%; left: 0; z-index: 10; margin: 4px 0 0; padding: 4px; list-style: none; min-width: 140px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
+.slot-menu { position: fixed; z-index: 1000; margin: 0; padding: 4px; list-style: none; min-width: 140px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
 .slot-menu button { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; }
 .slot-menu button:hover, .slot-menu button:focus-visible { background: color-mix(in srgb, var(--node-color) 14%, var(--panel)); }
 .type-node .meta .tag.kind { font-weight: 600; }

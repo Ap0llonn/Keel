@@ -83,22 +83,20 @@ export function Inspector({ map, node, onSelect, onClose, onMapState, onReanalyz
       </div>
       <div className="sub mono" style={{ marginTop: 6 }}>{node.file}</div>
       <p className="column-line">Column: {COLUMN_LABEL[node.column]} — {node.columnReason}</p>
-      {node.planned === null && (
-        <div className="column-controls">
-          <label>
-            Move to{' '}
-            <select
-              value={node.column} disabled={moving} aria-label="Move to column"
-              onChange={(e) => void move(e.target.value as Column)}
-            >
-              {(['entry', 'logic', 'data'] as const).map((c) => <option key={c} value={c}>{COLUMN_LABEL[c]}</option>)}
-            </select>
-          </label>
-          {node.columnOverridden && (
-            <button type="button" className="btn small" disabled={moving} onClick={() => void move(null)}>Reset to computed</button>
-          )}
-        </div>
-      )}
+      <div className="column-controls">
+        <label>
+          Move to{' '}
+          <select
+            value={node.column} disabled={moving} aria-label="Move to column"
+            onChange={(e) => void move(e.target.value as Column)}
+          >
+            {(['entry', 'logic', 'data'] as const).map((c) => <option key={c} value={c}>{COLUMN_LABEL[c]}</option>)}
+          </select>
+        </label>
+        {node.columnOverridden && (
+          <button type="button" className="btn small" disabled={moving} onClick={() => void move(null)}>Reset to computed</button>
+        )}
+      </div>
       <ErrorText message={columnError} />
       {columnError?.includes('Re-analyze once') && (
         <button type="button" className="btn small" onClick={onReanalyze}>Re-analyze</button>

@@ -4,7 +4,8 @@ import {
   Background, Controls, Handle, MiniMap, Position, ReactFlow, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react';
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PlanStatus, PlanningMap, PlanningNode } from '@slice-planner/core';
 import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W } from '../lib/layout';
 import { displayName } from '../lib/names';
@@ -99,14 +100,33 @@ function ColumnNode({ data }: NodeProps<Node<ColumnData>>) {
 function SlotNode({ data }: NodeProps<Node<SlotData>>) {
   const add = useContext(AddContext);
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  // Positioned from the trigger's rect in viewport coordinates; flips upward when there is no room below.
+  useLayoutEffect(() => {
+    if (!open || !ref.current) { setPos(null); return; }
+    const r = ref.current.getBoundingClientRect();
+    const need = 8 + data.kinds.length * 30 + 8;
+    const below = window.innerHeight - r.bottom;
+    setPos(below >= need || below >= r.top ? { left: r.left, top: r.bottom + 4 } : { left: r.left, bottom: window.innerHeight - r.top + 4 });
+  }, [open, data.kinds.length]);
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as HTMLElement)) setOpen(false); };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
+    };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const close = () => setOpen(false);
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+    window.addEventListener('resize', close);
+    window.addEventListener('wheel', close, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close); window.removeEventListener('wheel', close);
+    };
   }, [open]);
   const only = data.kinds.length === 1 ? data.kinds[0]! : null;
   return (
@@ -117,8 +137,11 @@ function SlotNode({ data }: NodeProps<Node<SlotData>>) {
         title={only ? `Add a ${only}` : 'Add a component'}
         onClick={(e) => { e.stopPropagation(); if (only) add(data.slug, only); else setOpen((o) => !o); }}
       >+ Add…</button>
-      {open && (
-        <ul className="slot-menu" role="menu">
+      {open && pos && createPortal(
+        <ul
+          ref={menuRef} className="slot-menu" role="menu"
+          style={{ ['--node-color' as string]: roleVar(data.role), left: pos.left, top: pos.top, bottom: pos.bottom }}
+        >
           {data.kinds.map((k) => (
             <li key={k} role="none">
               <button
@@ -127,7 +150,8 @@ function SlotNode({ data }: NodeProps<Node<SlotData>>) {
               >{k}</button>
             </li>
           ))}
-        </ul>
+        </ul>,
+        document.body,
       )}
     </div>
   );

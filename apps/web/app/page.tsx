@@ -217,6 +217,7 @@ export default function Page() {
           <PlanInspector
             key={`${selectedPlanned.slug}:${selectedPlanned.componentId}`}
             plan={plannedEntry.plan} slug={selectedPlanned.slug} component={plannedComponent} map={map}
+            column={selected ? { column: selected.column, reason: selected.columnReason } : null}
             conventions={planning.conventions} run={planning.run} onSelect={select}
             onRenamed={(next) => renamed(selectedPlanned.slug, next)}
             onDelete={() => deletePlan(selectedPlanned.slug)} onClose={() => setSelectedId(null)}
