@@ -15,6 +15,8 @@ public class FlowBuilderTests
         {
             public Task<Order> FindAsync(int id) => Task.FromResult(new Order());
             public void Save(Order o) { }
+            public Task<bool> ExistsAsync(int id) => Task.FromResult(true);
+            public Task<List<int>> ListAsync() => Task.FromResult(new List<int>());
         }
         public static class Text
         {
@@ -38,23 +40,25 @@ public class FlowBuilderTests
         return lines.First(l => l.ToString().Contains(needle)).LineNumber + 1;
     }
 
-    private static void AssertCode(StepFact s, bool notImplemented = false)
+    private static TagFact Tag(string kind, string label) => new(kind, label);
+
+    private static void AssertCode(StepFact s, bool notImplemented = false, params TagFact[] context)
     {
         Assert.Equal("code", s.Kind);
         Assert.Null(s.Target);
         Assert.Empty(s.Implementations);
         Assert.False(s.Awaited);
-        Assert.Empty(s.Context);
+        Assert.Equal(context, s.Context);
         Assert.Equal(notImplemented, s.NotImplemented);
     }
 
-    private static void AssertCall(StepFact s, string typeId, string signature, bool awaited)
+    private static void AssertCall(StepFact s, string typeId, string signature, bool awaited, params TagFact[] context)
     {
         Assert.Equal("call", s.Kind);
         Assert.Equal(new TargetFact(typeId, signature), s.Target);
         Assert.Empty(s.Implementations);
         Assert.Equal(awaited, s.Awaited);
-        Assert.Empty(s.Context);
+        Assert.Equal(context, s.Context);
         Assert.False(s.NotImplemented);
     }
 
@@ -200,5 +204,289 @@ public class FlowBuilderTests
         var c = Compile("    public string Clean(string x) => x.Slugify();");
         var flow = c.Flow("App.Svc", "Clean")!;
         AssertCall(Assert.Single(flow.Steps), "App.Text", "Slugify(string)", awaited: false);
+    }
+
+    [Fact]
+    public void If_TagsInnerSteps()
+    {
+        var c = Compile("""
+                public void Log() { }
+                public Order? Run(Order? o)
+                {
+                    if (o is null)
+                    {
+                        Log();
+                        return null;
+                    }
+                    _repo.Save(o);
+                    return o;
+                }
+            """);
+        var flow = c.Flow("App.Svc", "Run")!;
+        var ifTag = Tag("if", "if o is null");
+        Assert.Equal(4, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Svc", "Log()", awaited: false, ifTag);
+        AssertCode(flow.Steps[1], false, ifTag);
+        Assert.Equal("return null;", flow.Spans[flow.Steps[1].Span].Text);
+        AssertCall(flow.Steps[2], "App.Repo", "Save(Order)", awaited: false);
+        AssertCode(flow.Steps[3]);
+    }
+
+    [Fact]
+    public void Else_TagsElseBranch()
+    {
+        var c = Compile("""
+                public void Log() { }
+                public void Run(bool a)
+                {
+                    if (a) Log();
+                    else
+                    {
+                        Log();
+                        a = false;
+                    }
+                }
+            """);
+        var flow = c.Flow("App.Svc", "Run")!;
+        Assert.Equal(3, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Svc", "Log()", awaited: false, Tag("if", "if a"));
+        AssertCall(flow.Steps[1], "App.Svc", "Log()", awaited: false, Tag("else", "else"));
+        AssertCode(flow.Steps[2], false, Tag("else", "else"));
+    }
+
+    [Fact]
+    public void NestedLoopInTry_StacksTags()
+    {
+        var c = Compile("""
+                public void Process(int i) { }
+                public void Fail() { }
+                public void Run(List<int> items)
+                {
+                    try
+                    {
+                        foreach (var i in items)
+                        {
+                            Process(i);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        Fail();
+                    }
+                }
+            """);
+        var flow = c.Flow("App.Svc", "Run")!;
+        Assert.Equal(2, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Svc", "Process(int)", awaited: false, Tag("try", "try"), Tag("loop", "foreach i in items"));
+        AssertCall(flow.Steps[1], "App.Svc", "Fail()", awaited: false, Tag("catch", "catch Exception"));
+    }
+
+    [Fact]
+    public void HeaderCall_BeforeBlockWithOuterContext()
+    {
+        var c = Compile("""
+                public void Go() { }
+                public IDisposable Open() => null!;
+                public bool Next() => false;
+                public int Pick() => 0;
+                public bool IsFatal(Exception e) => true;
+                public async Task If(int id)
+                {
+                    if (await _repo.ExistsAsync(id))
+                    {
+                        Go();
+                    }
+                }
+                public async Task Loop()
+                {
+                    foreach (var x in await _repo.ListAsync())
+                    {
+                        Go();
+                    }
+                }
+                public void Use()
+                {
+                    using (var c = Open())
+                    {
+                        Go();
+                    }
+                }
+                public void While()
+                {
+                    while (Next())
+                    {
+                        Go();
+                    }
+                }
+                public void Switch()
+                {
+                    switch (Pick())
+                    {
+                        case 1:
+                            Go();
+                            break;
+                    }
+                }
+                public void Catch()
+                {
+                    try { Go(); }
+                    catch (Exception e) when (IsFatal(e))
+                    {
+                        Go();
+                    }
+                }
+            """);
+
+        void AssertHeader(FlowFact flow, StepFact step, string text)
+        {
+            var span = flow.Spans[step.Span];
+            Assert.Equal(text, span.Text);
+            Assert.Equal(LineOf(c, text), span.StartLine);
+            Assert.Equal(span.StartLine, span.EndLine);
+        }
+
+        var flow = c.Flow("App.Svc", "If")!;
+        Assert.Equal(2, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Repo", "ExistsAsync(int)", awaited: true);
+        AssertHeader(flow, flow.Steps[0], "if (await _repo.ExistsAsync(id))");
+        AssertCall(flow.Steps[1], "App.Svc", "Go()", awaited: false, Tag("if", "if await _repo.ExistsAsync(id)"));
+
+        flow = c.Flow("App.Svc", "Loop")!;
+        Assert.Equal(2, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Repo", "ListAsync()", awaited: true);
+        AssertHeader(flow, flow.Steps[0], "foreach (var x in await _repo.ListAsync())");
+        AssertCall(flow.Steps[1], "App.Svc", "Go()", awaited: false, Tag("loop", "foreach x in await _repo.ListAsync()"));
+
+        flow = c.Flow("App.Svc", "Use")!;
+        Assert.Equal(2, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Svc", "Open()", awaited: false);
+        AssertHeader(flow, flow.Steps[0], "using (var c = Open())");
+        AssertCall(flow.Steps[1], "App.Svc", "Go()", awaited: false, Tag("using", "using var c = Open()"));
+
+        flow = c.Flow("App.Svc", "While")!;
+        Assert.Equal(2, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Svc", "Next()", awaited: false);
+        AssertHeader(flow, flow.Steps[0], "while (Next())");
+        AssertCall(flow.Steps[1], "App.Svc", "Go()", awaited: false, Tag("loop", "while Next()"));
+
+        flow = c.Flow("App.Svc", "Switch")!;
+        Assert.Equal(3, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Svc", "Pick()", awaited: false);
+        AssertHeader(flow, flow.Steps[0], "switch (Pick())");
+        AssertCall(flow.Steps[1], "App.Svc", "Go()", awaited: false, Tag("switch", "case 1"));
+        AssertCode(flow.Steps[2], false, Tag("switch", "case 1"));
+
+        flow = c.Flow("App.Svc", "Catch")!;
+        Assert.Equal(3, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Svc", "Go()", awaited: false, Tag("try", "try"));
+        AssertCall(flow.Steps[1], "App.Svc", "IsFatal(Exception)", awaited: false);
+        AssertHeader(flow, flow.Steps[1], "catch (Exception e) when (IsFatal(e))");
+        AssertCall(flow.Steps[2], "App.Svc", "Go()", awaited: false, Tag("catch", "catch Exception"));
+    }
+
+    [Fact]
+    public void Lambda_TaggedInALambda()
+    {
+        var c = Compile("""
+                public void Process(int i) { }
+                public void Run(List<int> items)
+                {
+                    items.ForEach(i => Process(i));
+                }
+            """);
+        var flow = c.Flow("App.Svc", "Run")!;
+        AssertCall(Assert.Single(flow.Steps), "App.Svc", "Process(int)", awaited: false, Tag("lambda", "in a lambda"));
+    }
+
+    [Fact]
+    public void MethodGroup_IsCallTaggedPassedTo()
+    {
+        var c = Compile("""
+                public OrderDto ToDto(Order o) => new OrderDto();
+                public List<OrderDto> All(List<Order> orders) => orders.Select(ToDto).ToList();
+            """);
+        var flow = c.Flow("App.Svc", "All")!;
+        AssertCall(Assert.Single(flow.Steps), "App.Svc", "ToDto(Order)", awaited: false, Tag("lambda", "passed to Select"));
+    }
+
+    [Fact]
+    public void Conditional_Labels()
+    {
+        var c = Compile("""
+                public OrderDto ToDto(Order o) => new OrderDto();
+                public int F() => 1;
+                public int G() => 2;
+                public void Run() { }
+                public Order Make() => new Order();
+                public OrderDto? Map(Order? o)
+                {
+                    return o is null ? null : ToDto(o);
+                }
+                public int Choose(bool a) => a ? F() : G();
+                public void Call(Svc? x) => x?.Run();
+                public Order Get(Order? y) => y ?? Make();
+            """);
+        AssertCall(Assert.Single(c.Flow("App.Svc", "Map")!.Steps), "App.Svc", "ToDto(Order)", awaited: false,
+            Tag("conditional", "unless o is null"));
+        var choose = c.Flow("App.Svc", "Choose")!;
+        Assert.Equal(2, choose.Steps.Count);
+        AssertCall(choose.Steps[0], "App.Svc", "F()", awaited: false, Tag("conditional", "when a"));
+        AssertCall(choose.Steps[1], "App.Svc", "G()", awaited: false, Tag("conditional", "unless a"));
+        AssertCall(Assert.Single(c.Flow("App.Svc", "Call")!.Steps), "App.Svc", "Run()", awaited: false,
+            Tag("conditional", "if x not null"));
+        AssertCall(Assert.Single(c.Flow("App.Svc", "Get")!.Steps), "App.Svc", "Make()", awaited: false,
+            Tag("conditional", "if y is null"));
+    }
+
+    [Fact]
+    public void LocalFunction_StepsAtDeclaration()
+    {
+        var c = Compile("""
+                public int Convert(Order o) => 1;
+                public void Run(Order o)
+                {
+                    _repo.Save(o);
+                    int Map(Order x) => Convert(x);
+                    var n = Map(o);
+                }
+            """);
+        var flow = c.Flow("App.Svc", "Run")!;
+        Assert.Equal(3, flow.Steps.Count);
+        AssertCall(flow.Steps[0], "App.Repo", "Save(Order)", awaited: false);
+        AssertCall(flow.Steps[1], "App.Svc", "Convert(Order)", awaited: false, Tag("local", "local function Map"));
+        AssertCode(flow.Steps[2]);
+        Assert.Equal("var n = Map(o);", flow.Spans[flow.Steps[2].Span].Text);
+    }
+
+    [Fact]
+    public void LongLabel_Trimmed()
+    {
+        var name = new string('a', 60);
+        var c = Compile($$"""
+                public void Log() { }
+                public void Run(bool {{name}})
+                {
+                    if ({{name}}) Log();
+                }
+            """);
+        var label = Assert.Single(Assert.Single(c.Flow("App.Svc", "Run")!.Steps).Context).Label;
+        Assert.Equal(40, label.Length);
+        Assert.Equal("if " + new string('a', 36) + "…", label);
+    }
+
+    [Fact]
+    public void HugeStatement_CappedAt200Lines()
+    {
+        // var xs = new[] / { / 247 entries / }; → a 250-line statement.
+        var body = "var xs = new[]\n    {\n" + string.Concat(Enumerable.Repeat("        1,\n", 247)) + "    };";
+        var c = Compile("    public void Run()\n    {\n    " + body + "\n    }");
+        var flow = c.Flow("App.Svc", "Run")!;
+        AssertCode(Assert.Single(flow.Steps));
+        var span = Assert.Single(flow.Spans);
+        Assert.Equal(249, span.EndLine - span.StartLine);
+        var lines = span.Text.Split('\n');
+        Assert.Equal(201, lines.Length);
+        Assert.Equal("…", lines[^1]);
+        Assert.Equal("var xs = new[]", lines[0]);
     }
 }
