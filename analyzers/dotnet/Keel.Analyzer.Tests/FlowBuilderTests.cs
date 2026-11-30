@@ -567,11 +567,11 @@ public class FlowBuilderTests
     {
         var c = new InMemoryCompilation("""
             namespace App;
-            public interface IEntityRepo { void Save(); }
+            public interface IEntityRepo { void Save(); IUserRepo Next(); }
             public interface IOrderRepo : IEntityRepo { }
-            public interface IUserRepo : IEntityRepo { }
-            public class OrderRepo : IOrderRepo { public void Save() { } }
-            public class UserRepo : IUserRepo { public void Save() { } }
+            public interface IUserRepo : IEntityRepo { void G(); }
+            public class OrderRepo : IOrderRepo { public void Save() { } public IUserRepo Next() => null!; }
+            public class UserRepo : IUserRepo { public void Save() { } public IUserRepo Next() => this; public void G() { } }
             public class Use
             {
                 private readonly IOrderRepo o = null!;
@@ -579,6 +579,7 @@ public class FlowBuilderTests
                 public void Order() => o.Save();
                 public void Any() => e.Save();
                 public void Maybe(IOrderRepo? x) => x?.Save();
+                public void Chain(IOrderRepo? x) => x?.Next()?.G();
             }
             """);
         Assert.Equal(
@@ -590,6 +591,14 @@ public class FlowBuilderTests
         Assert.Equal(
             [new TargetFact("App.OrderRepo", "Save()")],
             SingleCall(c, "App.Use", "Maybe", "App.IEntityRepo", "Save()").Implementations);
+
+        // x?.Next()?.G() nests as CondAccess(x, CondAccess(.Next(), .G())): Next's receiver is x, G's is Next().
+        var chain = c.Flow("App.Use", "Chain")!;
+        Assert.Equal(2, chain.Steps.Count);
+        Assert.Equal(new TargetFact("App.IEntityRepo", "Next()"), chain.Steps[0].Target);
+        Assert.Equal([new TargetFact("App.OrderRepo", "Next()")], chain.Steps[0].Implementations);
+        Assert.Equal(new TargetFact("App.IUserRepo", "G()"), chain.Steps[1].Target);
+        Assert.Equal([new TargetFact("App.UserRepo", "G()")], chain.Steps[1].Implementations);
     }
 
     [Fact]

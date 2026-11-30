@@ -283,7 +283,10 @@ public static partial class FlowBuilder
         {
             MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax } => null,
             MemberAccessExpressionSyntax m => model.GetTypeInfo(m.Expression).Type,
-            MemberBindingExpressionSyntax b => b.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>() is { } access
+            // x?.F()?.G() nests as CondAccess(x, CondAccess(.F(), .G())): the receiver of a binding is the
+            // Expression of the nearest access whose WhenNotNull holds it, not of one whose Expression holds it.
+            MemberBindingExpressionSyntax b => b.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+                .FirstOrDefault(a => a.WhenNotNull.Span.Contains(b.Span)) is { } access
                 ? model.GetTypeInfo(access.Expression).Type
                 : null,
             SimpleNameSyntax s => model.GetEnclosingSymbol(s.SpanStart)?.ContainingType,   // implicit this
