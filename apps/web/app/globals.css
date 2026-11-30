@@ -76,12 +76,13 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .banner .spinner { width: 14px; height: 14px; border-width: 2px; margin: 0; }
 
 /* Diagram nodes */
-.type-node { width: 220px; height: 52px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--node-color); border-radius: 6px; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s; }
+.type-node { width: 100%; height: 100%; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--node-color); border-radius: 6px; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s; }
 .type-node.interface { border-style: dashed; border-left-style: solid; }
 .react-flow__node.is-selected .type-node { border-color: var(--node-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--node-color) 35%, transparent); }
 .react-flow__node.is-dimmed .type-node { opacity: 0.22; filter: grayscale(0.8); }
 .type-node .name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.type-node .meta { color: var(--muted); font-size: 11px; display: flex; gap: 6px; }
+.type-node .meta { color: var(--muted); font-size: 11px; display: flex; gap: 6px; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; min-width: 0; }
+.type-node .meta > * { flex-shrink: 0; }
 .type-node .stub { color: var(--warn); }
 .band-node { border-top: 1px solid var(--border); pointer-events: none; }
 .band-node .label { position: absolute; left: 10px; top: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
@@ -141,8 +142,8 @@ textarea.field { resize: vertical; }
 .react-flow__handle.drop-target { width: 100%; height: 100%; left: 0; top: 0; transform: none; border: none; border-radius: 6px; background: transparent; min-width: 0; min-height: 0; }
 .react-flow__handle.drop-target.connectingto.valid { opacity: 1; outline: 2px solid var(--accent); }
 .react-flow__handle.connect-handle { opacity: 1; width: 11px; height: 11px; background: var(--accent); border: 2px solid var(--panel); cursor: crosshair; }
-.slot-wrap { position: relative; width: 220px; height: 52px; }
-.slot-node { width: 220px; height: 52px; border: 1px dashed color-mix(in srgb, var(--node-color) 60%, var(--border)); border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; opacity: 0.75; }
+.slot-wrap { position: relative; width: 100%; height: 100%; }
+.slot-node { width: 100%; height: 100%; border: 1px dashed color-mix(in srgb, var(--node-color) 60%, var(--border)); border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; opacity: 0.75; }
 .slot-node:hover, .slot-node:focus-visible { opacity: 1; color: var(--node-color); border-color: var(--node-color); background: color-mix(in srgb, var(--node-color) 6%, var(--panel)); }
 .band-node.planned { border-top: 1px dashed var(--accent); }
 .band-node.planned .label { color: var(--accent); }

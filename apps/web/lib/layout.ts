@@ -2,10 +2,10 @@ import { plannedColumn } from '@slice-planner/core';
 import type { ArchitectureMap, Column, Conventions, MapNode, PlanningNode } from '@slice-planner/core';
 import { COLUMN_LABEL } from './roles';
 
-export const NODE_W = 220;
+export const NODE_W = 280;
 export const NODE_H = 52;
 export const GAP = 14;
-export const LANE_W = 260;
+export const LANE_W = 320;
 export const ROW_PAD = 28;
 export const HEADER_H = 40;
 const COLUMNS: Column[] = ['entry', 'logic', 'data'];

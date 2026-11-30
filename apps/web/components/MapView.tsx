@@ -58,13 +58,14 @@ const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
           </>
         ) : (
           <>
-            <span>{node.typeKind}</span>
-            <span>{node.methods.length} methods</span>
-            {stubs > 0 && <span className="stub">{stubs} TODO</span>}
+            {/* Plan tags come first: the row is one line and clips at the end. */}
+            {node.missing && <span className="tag missing">missing</span>}
             {node.folded && <StatusChip status={node.folded.status} />}
             {node.folded && slice && <span className="tag planned">in plan {slice}</span>}
             {node.plannedMethodCount > 0 && <span className="tag planned">+{node.plannedMethodCount} planned</span>}
-            {node.missing && <span className="tag missing">missing</span>}
+            {stubs > 0 && <span className="stub">{stubs} TODO</span>}
+            <span>{node.typeKind}</span>
+            <span>{node.methods.length} methods</span>
           </>
         )}
       </div>
