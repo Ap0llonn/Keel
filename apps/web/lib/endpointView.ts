@@ -1,6 +1,15 @@
 import type { MapEndpoint, TypeFlows } from '@keel/core';
 import type { FlowCache } from './flow';
 import { displayName } from './names';
+import { pairInterfaces, type Paired } from './pairs';
+
+/**
+ * The map an endpoint's calls resolve against: the analyzed map, paired like the drill-in, never the focused
+ * map, so planning focus cannot hide (and cut) part of the tree.
+ */
+export function endpointPairs<M extends Parameters<typeof pairInterfaces>[0]>(analyzed: M): Paired<M> {
+  return pairInterfaces(analyzed);
+}
 
 /** The header list's groups: one per controller (by display name), routes in map order (route, then HTTP method). */
 export function groupEndpoints(endpoints: MapEndpoint[]): { typeId: string; name: string; endpoints: MapEndpoint[] }[] {

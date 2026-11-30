@@ -18,7 +18,7 @@ import { ViolationsPanel } from '../components/ViolationsPanel';
 import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
 import { modalOpen } from '../lib/dialog';
 import { expandEndpoint } from '../lib/endpoint';
-import { cachedFlows, escapeAction, routesOf } from '../lib/endpointView';
+import { cachedFlows, endpointPairs, escapeAction, routesOf } from '../lib/endpointView';
 import { canOpenFlow, drillReducer, needsFetch, storeFlow, trailLabel, type DrillFrame, type FlowCache } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
 import { replicateShared } from '../lib/shared';
@@ -127,15 +127,19 @@ export default function Page() {
   useEffect(() => {
     if (map && endpointView && !endpoint) setEndpointView(null);
   }, [map, endpointView, endpoint]);
+  // Independent of planning focus: everything the endpoint runs is unfolded.
+  const fullPaired = useMemo(() => (map ? endpointPairs(map) : null), [map]);
   const expansion = useMemo(
-    () => (endpoint && endpointView && paired
+    () => (endpoint && endpointView && fullPaired
       ? expandEndpoint({ typeId: endpoint.typeId, signature: endpoint.signature }, {
-        flowsOf: cachedFlows(flows, gen), map: paired.map, classOf: paired.classOf,
+        flowsOf: cachedFlows(flows, gen), map: fullPaired.map, classOf: fullPaired.classOf,
         choices: endpointView.choices, folded: endpointView.folded,
       })
       : null),
-    [endpoint, endpointView, paired, flows, gen],
+    [endpoint, endpointView, fullPaired, flows, gen],
   );
+  /** What steps resolve against in the current view: the full map in the endpoint view, the drawn map in the drill-in. */
+  const stepPairs = endpoint && !frame ? fullPaired : paired;
   const rootEntry = endpoint ? flows[endpoint.typeId] : undefined;
   const rootError = rootEntry && rootEntry.gen === gen && 'error' in rootEntry.data ? rootEntry.data.error : null;
 
@@ -320,10 +324,10 @@ export default function Page() {
                 <span className="hint">Esc goes back</span>
               </nav>
               <div className="drill-canvas">
-                {endpoint && endpointView && expansion && paired && (
+                {endpoint && endpointView && expansion && fullPaired && (
                   <EndpointView
                     endpoint={endpoint} rows={expansion.rows} empty={expansion.empty} error={rootError}
-                    map={paired.map} classOf={paired.classOf} selectedId={frame ? null : step?.id ?? null}
+                    map={fullPaired.map} classOf={fullPaired.classOf} selectedId={frame ? null : step?.id ?? null}
                     onSelect={setStep} onToggleFold={toggleFold} onChoose={choose} onOpen={openFlow}
                   />
                 )}
@@ -381,9 +385,9 @@ export default function Page() {
             </>
           )}
         </div>
-        {inFlow && step && paired && (
+        {inFlow && step && stepPairs && (
           <StepInspector
-            key={step.id} selected={step} map={paired.map} classOf={paired.classOf} onOpen={openFlow} onClose={() => setStep(null)}
+            key={step.id} selected={step} map={stepPairs.map} classOf={stepPairs.classOf} onOpen={openFlow} onClose={() => setStep(null)}
           />
         )}
         {!inFlow && map && shownMap && selected && !selectedPlanned && (
