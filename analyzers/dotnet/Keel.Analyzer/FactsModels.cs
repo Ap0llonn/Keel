@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Keel.Analyzer;
 
 // Mirrors packages/core/src/facts/schema.ts field-for-field (serialized camelCase).
@@ -18,7 +20,8 @@ public sealed record StepFact(
     bool Awaited,
     int Span,               // index into FlowFact.Spans
     IReadOnlyList<TagFact> Context,   // outermost first
-    bool NotImplemented);
+    bool NotImplemented,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Dispatched = null);   // true only for a MediatR dispatch step
 
 public sealed record FlowFact(IReadOnlyList<SpanFact> Spans, IReadOnlyList<StepFact> Steps);
 

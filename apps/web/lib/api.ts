@@ -25,7 +25,7 @@ export async function fetchConventions(): Promise<Conventions | null> {
 }
 
 /** Moves a type to another column (null resets it to the computed one); returns the refreshed map. */
-export async function setColumn(typeId: string, column: 'entry' | 'logic' | 'data' | null): Promise<MapState> {
+export async function setColumn(typeId: string, column: string | null): Promise<MapState> {
   const res = await fetch('/api/columns', {
     method: 'PUT',
     headers: { 'x-keel': '1', 'content-type': 'application/json' },

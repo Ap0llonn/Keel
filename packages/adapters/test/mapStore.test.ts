@@ -5,9 +5,23 @@ import { describe, expect, it } from 'vitest';
 import { MAP_SCHEMA_VERSION, type ArchitectureMap } from '@keel/core';
 import { readMap, writeMap } from '../src/index.js';
 
+const node = (id: string, column: string): ArchitectureMap['nodes'][number] => ({
+  id, name: id, kind: null, lane: null, row: 'Orders', column, columnReason: 'test', columnOverridden: false,
+  typeKind: 'class', file: `${id}.cs`, methods: [], hasConstructorFlow: false, properties: [], dependencies: [],
+});
 const map: ArchitectureMap = {
-  schemaVersion: MAP_SCHEMA_VERSION, generatedAt: '2026-11-29T00:00:00.000Z', solutionPath: 'A.sln', diagnostics: [], columns: ['entry', 'logic', 'data'],
-  lanes: [], rows: [], nodes: [], edges: [],
+  schemaVersion: MAP_SCHEMA_VERSION, generatedAt: '2026-11-29T00:00:00.000Z', solutionPath: 'A.sln', diagnostics: [],
+  lanes: [],
+  style: { id: 'clean', displayName: 'Clean Architecture', reason: 'Projects A.Application, A.Domain' },
+  columns: [
+    { id: 'application', label: 'Application', subtitle: 'use cases', role: 'orchestration' },
+    { id: 'domain', label: 'Domain', subtitle: null, role: 'model' },
+  ],
+  rows: [{ name: 'Orders' }],
+  nodes: [node('Order', 'domain'), node('OrderService', 'application')],
+  edges: [{ from: 'Order', to: 'OrderService', kind: 'uses' }],
+  endpoints: [],
+  violations: [{ from: 'Order', to: 'OrderService', edgeKind: 'uses', rule: 'column', message: 'Domain must not depend on Application' }],
 };
 
 async function repoWith(content?: string) {

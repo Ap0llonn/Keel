@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { MethodFactSchema } from '../facts/schema.js';
 import { MAP_SCHEMA_VERSION, type ArchitectureMap } from './buildMap.js';
 
-const ColumnSchema = z.enum(['entry', 'logic', 'data']);
+const EdgeKindSchema = z.enum(['uses', 'implements', 'inherits', 'dispatches']);
 
 const ArchitectureMapSchema = z.object({
   schemaVersion: z.literal(MAP_SCHEMA_VERSION),
@@ -14,7 +14,13 @@ const ArchitectureMapSchema = z.object({
     role: z.enum(['entry', 'orchestration', 'data-access', 'model', 'other']),
     depth: z.number().nullable(),
   })),
-  columns: z.array(ColumnSchema),
+  style: z.object({ id: z.string(), displayName: z.string(), reason: z.string() }),
+  columns: z.array(z.object({
+    id: z.string(),
+    label: z.string(),
+    subtitle: z.string().nullable(),
+    role: z.enum(['entry', 'orchestration', 'data-access', 'model']),
+  })),
   rows: z.array(z.object({ name: z.string() })),
   nodes: z.array(z.object({
     id: z.string(),
@@ -22,7 +28,7 @@ const ArchitectureMapSchema = z.object({
     kind: z.string().nullable(),
     lane: z.string().nullable(),
     row: z.string(),
-    column: ColumnSchema,
+    column: z.string(),
     columnReason: z.string(),
     columnOverridden: z.boolean(),
     columnOverrideKey: z.string().optional(),
@@ -33,7 +39,22 @@ const ArchitectureMapSchema = z.object({
     properties: z.array(z.object({ name: z.string(), type: z.string() })),
     dependencies: z.array(z.string()),
   })),
-  edges: z.array(z.object({ from: z.string(), to: z.string(), kind: z.enum(['uses', 'implements', 'inherits', 'dispatches']) })),
+  edges: z.array(z.object({ from: z.string(), to: z.string(), kind: EdgeKindSchema })),
+  endpoints: z.array(z.object({
+    id: z.string(),
+    httpMethod: z.string(),
+    route: z.string(),
+    typeId: z.string(),
+    method: z.string(),
+    signature: z.string(),
+  })),
+  violations: z.array(z.object({
+    from: z.string(),
+    to: z.string(),
+    edgeKind: EdgeKindSchema,
+    rule: z.enum(['column', 'rows']),
+    message: z.string(),
+  })),
 });
 
 /** A cached map, or null when it is malformed or from another format version. */

@@ -1,6 +1,4 @@
-import type { Column } from '@keel/core';
-
-interface PairNode { id: string; name: string; row: string; column: Column; typeKind: string }
+interface PairNode { id: string; name: string; row: string; column: string; typeKind: string }
 interface PairEdge { from: string; to: string; kind: string; payload?: string | null }
 
 export interface Paired<M> {

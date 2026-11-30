@@ -158,3 +158,10 @@ describe('profile-driven conventions', () => {
     expect(profileOf(damaged)).toEqual(CSHARP_PROFILE);
   });
 });
+
+describe('conventions and the architecture style', () => {
+  it('does not store a style', () => {
+    expect('architecture' in conv).toBe(false);
+    expect('architecture' in mergeConventions(conv, conv)).toBe(false);
+  });
+});

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CSHARP_PROFILE, buildBrief, createSlicePlan, displayTypeName, planDetails, type Conventions, type Plan } from '../src/index.js';
+import { CSHARP_PROFILE, buildArchitectureMap, buildBrief, createSlicePlan, displayTypeName, planDetails, type Conventions, type Plan } from '../src/index.js';
+import { chainFacts } from './fixtures.js';
 import { now, setup } from './planFixture.js';
 
 function fixture(patch: (p: Plan) => Plan = (p) => p, existing: ReadonlySet<string> = new Set()) {
@@ -136,5 +137,46 @@ describe('buildBrief', () => {
   it('is deterministic', () => {
     const a = fixture(); const b = fixture();
     expect(a.brief).toBe(b.brief);
+  });
+});
+
+describe('buildBrief architecture section', () => {
+  const build = (style: string, patch: (m: ReturnType<typeof setup>['map']) => ReturnType<typeof setup>['map'] = (m) => m) => {
+    const { conventions } = setup();
+    const f = chainFacts();
+    const c = conventions;
+    const map = patch(buildArchitectureMap(f, c, { style }));
+    const plan = createSlicePlan({ slice: 'Order', ops: ['get'], now }, map, c, []);
+    const details = planDetails(plan, c, map, new Set());
+    return { map, details, brief: buildBrief(details, CSHARP_PROFILE) };
+  };
+
+  it('describes the clean style, its rules and the violations of the plan row', () => {
+    const { brief } = build('clean');
+    expect(brief).toContain('## Architecture');
+    expect(brief).toContain('Style: Clean Architecture');
+    expect(brief).toContain('- Domain may depend on: nothing.');
+    expect(brief).toContain('- Application may depend on: Domain.');
+    expect(brief).toContain('- Application: use cases');
+    expect(at(brief, '## Goal')).toBeLessThan(at(brief, '## Architecture'));
+    expect(at(brief, '## Architecture')).toBeLessThan(at(brief, '## Rules'));
+  });
+
+  it('lists the current violations of the plan row', () => {
+    const { map, details } = build('clean');
+    const row = map.nodes.find((n) => n.row === 'Order') ?? map.nodes[0]!;
+    const withV = { ...details, violations: [{ from: row.id, to: 'x', edgeKind: 'uses' as const, rule: 'column' as const, message: 'Domain reaches Infrastructure' }] };
+    const brief = buildBrief(withV, CSHARP_PROFILE);
+    expect(brief).toContain('### Current violations');
+    expect(brief).toContain('- Domain reaches Infrastructure');
+    expect(brief).toContain('### Current violations\n\nDo not add new violations; leave existing ones unless the plan says to fix them.\n\n- Domain reaches Infrastructure');
+    expect(buildBrief(details, CSHARP_PROFILE)).not.toContain('### Current violations');
+  });
+
+  it('keeps layered to the column lines', () => {
+    const { brief } = build('layered');
+    expect(brief).toContain('Style: Layered (no rules checked)');
+    expect(brief).toContain('- Logic:');
+    expect(brief).not.toContain('may depend on');
   });
 });

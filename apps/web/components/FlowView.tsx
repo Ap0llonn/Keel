@@ -4,9 +4,9 @@ import {
   Background, Controls, Handle, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps,
 } from '@xyflow/react';
 import { memo, useEffect, useMemo } from 'react';
-import type { MapNode, Span, Step, Tag, TypeFlows } from '@keel/core';
+import type { MapColumn, MapNode, Span, Step, Tag, TypeFlows } from '@keel/core';
 import { callView, flowLayout, previewLine, resolveCall, type CallResolution, type DrillFrame } from '../lib/flow';
-import { COLUMN_ROLE, NODE_H, NODE_W } from '../lib/layout';
+import { NODE_H, NODE_W } from '../lib/layout';
 import { roleVar } from '../lib/roles';
 
 const CODE_H = 34;
@@ -17,7 +17,7 @@ const FIT_DEPTH = 8;
 export interface SelectedStep { id: string; step: Step; span: Span | undefined }
 
 type HeaderData = { signature: string; focused: boolean };
-type CallData = { label: string; via: string | null; implementations: number; color: string; awaited: boolean; context: Tag[]; openable: boolean };
+type CallData = { label: string; via: string | null; mediator: boolean; implementations: number; color: string; awaited: boolean; context: Tag[]; openable: boolean };
 type CodeData = { preview: string; context: Tag[]; notImplemented: boolean };
 
 const Hidden = () => (
@@ -29,7 +29,7 @@ const Hidden = () => (
 
 const tagsTitle = (context: Tag[]) => context.map((t) => t.label).join(' › ');
 
-function ContextTags({ context }: { context: Tag[] }) {
+export function ContextTags({ context }: { context: Tag[] }) {
   // The innermost tag names the branch the step sits in; outer ones show as indentation (full list in the title).
   const inner = context[context.length - 1];
   return inner ? <span className="tag ctx" title={tagsTitle(context)}>{inner.label}</span> : null;
@@ -52,6 +52,7 @@ const CallNode = memo(function CallNode({ data }: NodeProps<Node<CallData>>) {
       <div className="meta">
         {data.awaited && <span className="tag">await</span>}
         {data.via && <span className="tag">via {data.via}</span>}
+        {data.mediator && <span className="tag">via mediator</span>}
         {data.implementations > 0 && <span className="tag">{data.implementations} implementations</span>}
         <ContextTags context={data.context} />
       </div>
@@ -86,7 +87,7 @@ interface Props {
   flows: TypeFlows;
   focus?: string;
   /** The map as drawn (interfaces paired), which call targets resolve against. */
-  map: { nodes: MapNode[] };
+  map: { nodes: MapNode[]; columns: MapColumn[] };
   classOf: Map<string, string>;
   selectedId: string | null;
   onSelectStep: (step: SelectedStep | null) => void;
@@ -101,6 +102,7 @@ export function FlowView({ flows, focus, map, classOf, selectedId, onSelectStep,
       column === '.ctor' ? flows.constructorFlow : flows.methods.find((m) => m.signature === column)?.flow ?? null;
     const resolutions = new Map<string, CallResolution>();
     const spanOf = new Map<string, Span | undefined>();
+    const roleOfColumn = new Map(map.columns.map((c) => [c.id, c.role]));
     const baseNodes: Node[] = layout.nodes.map((n) => {
       const indentW = Math.max(MIN_W, NODE_W - (n.step ? n.step.context.length * 16 : 0));
       const common = { id: n.id, draggable: false, connectable: false };
@@ -117,8 +119,8 @@ export function FlowView({ flows, focus, map, classOf, selectedId, onSelectStep,
         const v = callView(step, res, map, classOf);
         return { ...common, type: 'call', position: { x: n.x, y: n.y }, width: indentW, height: NODE_H,
           data: {
-            label: v.label, via: v.via, implementations: v.implementations, awaited: step.awaited, context: step.context,
-            color: v.column ? roleVar(COLUMN_ROLE[v.column]) : 'var(--role-other)', openable: res.kind === 'open',
+            label: v.label, via: v.via, mediator: v.mediator, implementations: v.implementations, awaited: step.awaited, context: step.context,
+            color: v.column ? roleVar(roleOfColumn.get(v.column)) : 'var(--role-other)', openable: res.kind === 'open',
           } satisfies CallData };
       }
       return { ...common, type: 'code', position: { x: n.x, y: n.y + (NODE_H - CODE_H) / 2 }, width: indentW, height: CODE_H,

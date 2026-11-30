@@ -38,8 +38,9 @@ export function setup(extraTypes: TypeFact[] = []) {
       return methodsFor[key] ? { ...t, methods: methodsFor[key] } : t;
     }),
   };
-  const conventions = inferConventions(facts, now);
-  return { map: buildArchitectureMap(facts, conventions), conventions };
+  // Planning tests run against the Layered columns (entry / logic / data).
+  const conventions: Conventions = inferConventions(facts, now);
+  return { map: buildArchitectureMap(facts, conventions, { style: 'layered' }), conventions };
 }
 
 /** A TypeScript-flavoured profile: Promise wrapping with no method suffix, `T[]` lists, `$` identifiers. */

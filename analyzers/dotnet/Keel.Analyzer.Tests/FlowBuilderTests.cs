@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+
 namespace Keel.Analyzer.Tests;
 
 public class FlowBuilderTests
@@ -73,7 +75,7 @@ public class FlowBuilderTests
     public void Signature_GenericMethodUsesOriginalDefinition()
     {
         var c = Compile("    public T Echo<T>(T x) => x;\n    public int Use() => Echo(1);");
-        Assert.Equal("Echo(T)", Symbols.Signature(c.Method("App.Svc", "Echo")));
+        Assert.Equal("Echo<T>(T)", Symbols.Signature(c.Method("App.Svc", "Echo")));
     }
 
     [Fact]
@@ -612,8 +614,9 @@ public class FlowBuilderTests
             public class Use { public double M(Shape s) => s.Area(); }
             """);
         Assert.Empty(SingleCall(c, "App.Square", "Area", "App.Shape", "Area()").Implementations);
+        // Shape is concrete: a Shape receiver may run Shape's own body.
         Assert.Equal(
-            [new TargetFact("App.Circle", "Area()"), new TargetFact("App.Square", "Area()")],
+            [new TargetFact("App.Circle", "Area()"), new TargetFact("App.Shape", "Area()"), new TargetFact("App.Square", "Area()")],
             SingleCall(c, "App.Use", "M", "App.Shape", "Area()").Implementations);
     }
 
@@ -661,5 +664,157 @@ public class FlowBuilderTests
         AssertCode(flow.Steps[0]);
         AssertCall(flow.Steps[1], "App.IRepo", "Warm()", awaited: false);
         Assert.Equal("r.Warm();", flow.Spans[flow.Steps[1].Span].Text);
+    }
+
+    [Fact]
+    public void VirtualCall_SingleOverride_ListsBaseBody()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public class Shape { public virtual double Area() => 0; }
+            public class Circle : Shape { public override double Area() => 1; }
+            public class Use { public double M(Shape s) => s.Area(); }
+            """);
+        Assert.Equal(
+            [new TargetFact("App.Circle", "Area()"), new TargetFact("App.Shape", "Area()")],
+            SingleCall(c, "App.Use", "M", "App.Shape", "Area()").Implementations);
+    }
+
+    [Fact]
+    public void VirtualCall_OnOverride_ListsItsOwnBodyAndSubOverrides()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public abstract class B { public abstract void F(); }
+            public class D : B { public override void F() { } }
+            public class E : D { public override void F() { } }
+            public class G : D { }
+            public class Use { public void M(D d) => d.F(); public void N(B b) => b.F(); }
+            """);
+        Assert.Equal(
+            [new TargetFact("App.D", "F()"), new TargetFact("App.E", "F()")],
+            SingleCall(c, "App.Use", "M", "App.D", "F()").Implementations);
+        Assert.Equal(
+            [new TargetFact("App.D", "F()"), new TargetFact("App.E", "F()")],
+            SingleCall(c, "App.Use", "N", "App.B", "F()").Implementations);
+    }
+
+    [Fact]
+    public void Signature_DistinguishesGenericArityAndRefKinds()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public class K
+            {
+                public T Get<T>(string k) => default!;
+                public object Get(string k) => null!;
+                public TValue Map<TKey, TValue>(TKey k) => default!;
+                public void R(ref int x) { }
+                public void R(int x) { }
+                public void S(out int x) { x = 0; }
+                public void I(in int x) { }
+                public int Count() => 0;
+            }
+            """);
+        var sigs = c.Type("App.K").GetMembers().OfType<IMethodSymbol>()
+            .Where(m => m.MethodKind == MethodKind.Ordinary).Select(Symbols.Signature).ToList();
+        Assert.Equal(
+            ["Get<T>(string)", "Get(string)", "Map<TKey, TValue>(TKey)", "R(ref int)", "R(int)", "S(out int)", "I(in int)", "Count()"],
+            sigs);
+    }
+
+    [Fact]
+    public void ExternLocalFunction_IsCode()
+    {
+        var c = new InMemoryCompilation("""
+            using System.Runtime.InteropServices;
+            namespace App;
+            public class Use { public void M() { G(); [DllImport("x")] static extern int G(); } }
+            """);
+        var flow = c.Flow("App.Use", "M")!;
+        Assert.NotEmpty(flow.Steps);
+        Assert.All(flow.Steps, s => Assert.Equal("code", s.Kind));
+    }
+
+    [Fact]
+    public void Guarded_ThrowingWalkYieldsNullAndDiagnostic()
+    {
+        var c = Compile("    public void Run() { }");
+        var diagnostics = new List<string>();
+        var flow = FlowBuilder.Guarded(c.Method("App.Svc", "Run"), () => throw new InvalidOperationException("boom"), diagnostics);
+        Assert.Null(flow);
+        Assert.Equal(["Warning: no flow for App.Svc.Run(): boom"], diagnostics);
+
+        Assert.NotNull(FlowBuilder.Guarded(c.Method("App.Svc", "Run"), () => c.Flow("App.Svc", "Run"), diagnostics));
+        Assert.Single(diagnostics);
+    }
+
+    [Fact]
+    public void Constructor_NullGuardsAreNotWork()
+    {
+        var c = new InMemoryCompilation("""
+            using System;
+            namespace App;
+            public interface IRepo { }
+            public class Coalesce { private readonly IRepo _r; public Coalesce(IRepo r) { _r = r ?? throw new ArgumentNullException(nameof(r)); } }
+            public class ThrowIfNull { private readonly IRepo _r; public ThrowIfNull(IRepo r) { ArgumentNullException.ThrowIfNull(r); _r = r; } }
+            """);
+        Assert.Null(c.ConstructorFlow("App.Coalesce"));
+        Assert.Null(c.ConstructorFlow("App.ThrowIfNull"));
+    }
+
+    [Fact]
+    public void RecordSynthesizedMembers_AreCode()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public record Dto(int Id);
+            public class Use { public string M(Dto d) => d.ToString(); }
+            """);
+        AssertCode(Assert.Single(c.Flow("App.Use", "M")!.Steps));
+    }
+
+    [Fact]
+    public void UntaggedBlocks_SplitCodeRuns()
+    {
+        var c = Compile("""
+                private readonly object _gate = new();
+                public void Save() { }
+                public void Run()
+                {
+                    var a = 1;
+                    lock (_gate) { var b = 2; Save(); }
+                    { var c = 3; }
+                    var d = 4;
+                }
+            """);
+        var flow = c.Flow("App.Svc", "Run")!;
+        Assert.Equal(
+            ["var a = 1;", "var b = 2;", "Save();", "var c = 3;", "var d = 4;"],
+            flow.Steps.Select(s => flow.Spans[s.Span].Text));
+        AssertCall(flow.Steps[2], "App.Svc", "Save()", awaited: false);
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Camel = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+        WriteIndented = false,
+    };
+
+    [Fact]
+    public void Serialize_OmitsDispatchedWhenNull()
+    {
+        var step = new StepFact("code", null, new List<TargetFact>(), false, 0, new List<TagFact>(), false);
+        var json = System.Text.Json.JsonSerializer.Serialize(step, Camel);
+        Assert.DoesNotContain("\"dispatched\"", json);
+        Assert.Contains("\"target\":null", json);
+    }
+
+    [Fact]
+    public void Serialize_WritesDispatchedWhenTrue()
+    {
+        var step = new StepFact("call", null, new List<TargetFact>(), false, 0, new List<TagFact>(), false, true);
+        var json = System.Text.Json.JsonSerializer.Serialize(step, Camel);
+        Assert.Contains("\"dispatched\":true", json);
     }
 }

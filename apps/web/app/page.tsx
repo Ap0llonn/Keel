@@ -6,6 +6,7 @@ import {
   type TypeFlows,
 } from '@keel/core';
 import { ConflictDialog } from '../components/ConflictDialog';
+import { EndpointView } from '../components/EndpointView';
 import { FlowView, type SelectedStep } from '../components/FlowView';
 import { Header } from '../components/Header';
 import { Inspector } from '../components/Inspector';
@@ -13,15 +14,23 @@ import { MapView } from '../components/MapView';
 import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { StepInspector } from '../components/StepInspector';
+import { ViolationsPanel } from '../components/ViolationsPanel';
 import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
-import { canOpenFlow, drillReducer, trailLabel, type DrillFrame } from '../lib/flow';
+import { modalOpen } from '../lib/dialog';
+import { expandEndpoint } from '../lib/endpoint';
+import { cachedFlows, endpointPairs, escapeAction, routesOf } from '../lib/endpointView';
+import { canOpenFlow, drillReducer, needsFetch, storeFlow, trailLabel, type DrillFrame, type FlowCache } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
+import { replicateShared } from '../lib/shared';
 import { connectTarget, inspectedPlanComponent, saveIndicator } from '../lib/planning';
 import { planningBlockedReason } from '../lib/profile';
 import { usePlanning } from '../lib/usePlanning';
 import { usePlans } from '../lib/usePlans';
 
 const POLL_MS = 1000;
+
+/** The open endpoint view: chooser picks and folded calls are keyed by row id and live as long as the view. */
+type EndpointViewState = { id: string; choices: Record<string, string>; folded: ReadonlySet<string> };
 
 const openFlowCheck = (node: PlanningNode) => canOpenFlow(node, node.planned !== null, node.typeKind === 'interface');
 
@@ -30,6 +39,8 @@ export default function Page() {
   const [connError, setConnError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [warningsOpen, setWarningsOpen] = useState(false);
+  const [violationsOpen, setViolationsOpen] = useState(false);
+  const closeViolations = useCallback(() => setViolationsOpen(false), []);
   const [newSliceOpen, setNewSliceOpen] = useState(false);
   /** Shows the plan section alone (plan picked in the header, or an empty plan). */
   const [planPanel, setPlanPanel] = useState(false);
@@ -73,6 +84,8 @@ export default function Page() {
   const { shownMap, planSlug } = planning;
   // An interface with a single implementation shares its class's card; selecting it inspects the class.
   const paired = useMemo(() => (shownMap ? pairInterfaces(shownMap) : null), [shownMap]);
+  // Types no slice owns are drawn inside every slice that calls them, so links stay in their row.
+  const shared = useMemo(() => (paired ? replicateShared(paired.map) : null), [paired]);
   const selected = shownMap && selectedId ? shownMap.nodes.find((n) => n.id === selectedId) ?? null : null;
 
   // A re-analysis, a removed component or focus mode can hide the selected node; drop the stale
@@ -83,35 +96,93 @@ export default function Page() {
 
   // Method-flow drill-in: a non-empty stack replaces the map canvas; the map selection is kept underneath.
   const [drill, dispatch] = useReducer(drillReducer, []);
-  const [flows, setFlows] = useState<Record<string, TypeFlows | { error: string }>>({});
+  const [flows, setFlows] = useState<FlowCache>({});
   const [step, setStep] = useState<SelectedStep | null>(null);
   const frame = drill.length > 0 ? drill[drill.length - 1]! : null;
-  const frameFlows = frame ? flows[frame.typeId] : undefined;
+  // Cached flows stay shown while a newer analysis's copy is fetched (map polls hand a fresh object every second,
+  // but generatedAt only changes once an analysis completes).
+  const frameFlows = frame ? flows[frame.typeId]?.data : undefined;
+  const gen = map?.generatedAt ?? '';
+  const genRef = useRef(gen);
+  genRef.current = gen;
+  /** Fetches a type's flows once per analysis; the result is dropped if a newer analysis landed meanwhile. */
+  const inFlight = useRef(new Set<string>());
+  const ensureFlow = useCallback((typeId: string) => {
+    const fetchedGen = genRef.current;
+    const key = `${fetchedGen}|${typeId}`;
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    const land = (data: TypeFlows | { error: string }) => {
+      inFlight.current.delete(key);
+      setFlows((c) => storeFlow(c, typeId, { gen: fetchedGen, data }, genRef.current));
+    };
+    fetchFlow(typeId).then(land, (e: unknown) => land({ error: e instanceof Error ? e.message : String(e) }));
+  }, []);
 
-  // A new analysis rewrites the facts: drop cached flows so the open type is fetched again.
-  useEffect(() => { setFlows({}); }, [map]);
+  // End-to-end endpoint view: the drill-in opens on top of it.
+  const [endpointView, setEndpointView] = useState<EndpointViewState | null>(null);
+  const endpoints = map?.endpoints ?? [];
+  const endpoint = endpointView ? endpoints.find((e) => e.id === endpointView.id) ?? null : null;
+  // A re-analysis that removes the endpoint closes the view.
   useEffect(() => {
-    if (!frame || frameFlows) return;
-    const typeId = frame.typeId;
-    let cancelled = false;
-    fetchFlow(typeId).then(
-      (f) => { if (!cancelled) setFlows((c) => ({ ...c, [typeId]: f })); },
-      (e: unknown) => { if (!cancelled) setFlows((c) => ({ ...c, [typeId]: { error: e instanceof Error ? e.message : String(e) } })); },
-    );
-    return () => { cancelled = true; };
-  }, [frame, frameFlows]);
-  useEffect(() => { setStep(null); }, [drill]);
+    if (map && endpointView && !endpoint) setEndpointView(null);
+  }, [map, endpointView, endpoint]);
+  // Independent of planning focus: everything the endpoint runs is unfolded.
+  const fullPaired = useMemo(() => (map ? endpointPairs(map) : null), [map]);
+  const expansion = useMemo(
+    () => (endpoint && endpointView && fullPaired
+      ? expandEndpoint({ typeId: endpoint.typeId, signature: endpoint.signature }, {
+        flowsOf: cachedFlows(flows, gen), map: fullPaired.map, classOf: fullPaired.classOf,
+        choices: endpointView.choices, folded: endpointView.folded,
+      })
+      : null),
+    [endpoint, endpointView, fullPaired, flows, gen],
+  );
+  /** What steps resolve against in the current view: the full map in the endpoint view, the drawn map in the drill-in. */
+  const stepPairs = endpoint && !frame ? fullPaired : paired;
+  const rootEntry = endpoint ? flows[endpoint.typeId] : undefined;
+  const rootError = rootEntry && rootEntry.gen === gen && 'error' in rootEntry.data ? rootEntry.data.error : null;
+
+  const wanted = useMemo(() => [...(frame ? [frame.typeId] : []), ...(expansion?.missing ?? [])], [frame, expansion]);
   useEffect(() => {
-    if (drill.length === 0) return;
+    for (const typeId of wanted) if (needsFetch(flows, typeId, gen)) ensureFlow(typeId);
+  }, [wanted, flows, gen, ensureFlow]);
+  useEffect(() => { setStep(null); }, [drill, endpointView?.id]);
+
+  const endpointOpen = endpoint !== null;
+  useEffect(() => {
+    if (drill.length === 0 && !endpointOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest('input, textarea, select, dialog')) return;
-      dispatch({ type: 'back' });
+      if (modalOpen(document)) return;
+      const action = escapeAction(drill.length, endpointOpen);
+      if (action === 'back') dispatch({ type: 'back' });
+      else if (action === 'close-endpoint') setEndpointView(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drill.length]);
+  }, [drill.length, endpointOpen]);
+
+  const openEndpoint = (id: string) => {
+    dispatch({ type: 'close' });
+    setEndpointView({ id, choices: {}, folded: new Set() });
+  };
+  const closeFlows = () => {
+    dispatch({ type: 'close' });
+    setEndpointView(null);
+  };
+  const toggleFold = (rowId: string) => setEndpointView((v) => {
+    if (!v) return v;
+    const folded = new Set(v.folded);
+    if (!folded.delete(rowId)) folded.add(rowId);
+    return { ...v, folded };
+  });
+  const choose = (rowId: string, typeId: string) =>
+    setEndpointView((v) => (v ? { ...v, choices: { ...v.choices, [rowId]: typeId } } : v));
+  /** A method flow or an endpoint fills the canvas. */
+  const inFlow = frame !== null || endpoint !== null;
 
   const openFlow = (frame: DrillFrame) => dispatch({ type: 'open', frame });
   /** Opens a map card's flows (double-click or the inspector), when it has any. */
@@ -191,6 +262,9 @@ export default function Page() {
         warningCount={warnings.length}
         warningsOpen={warningsOpen}
         onToggleWarnings={() => setWarningsOpen((o) => !o)}
+        violationsOpen={violationsOpen && (map?.violations.length ?? 0) > 0}
+        onToggleViolations={() => setViolationsOpen((o) => !o)}
+        onOpenEndpoint={openEndpoint}
         planning={{
           plans: planning.plans,
           planSlug,
@@ -227,10 +301,18 @@ export default function Page() {
               <button className="btn primary" onClick={analyze}>Retry</button>
             </div></div>
           )}
-          {map && shownMap && frame && (
+          {map && shownMap && inFlow && (
             <div className="drill">
               <nav className="trail" aria-label="Flow trail">
-                <button type="button" className="link" onClick={() => dispatch({ type: 'close' })}>Map</button>
+                <button type="button" className="link" onClick={closeFlows}>Map</button>
+                {endpoint && (
+                  <span>
+                    <span className="sep" aria-hidden>›</span>
+                    {frame
+                      ? <button type="button" className="link" onClick={() => dispatch({ type: 'close' })}>{endpoint.id}</button>
+                      : <span aria-current="page">{endpoint.id}</span>}
+                  </span>
+                )}
                 {drill.map((f, i) => (
                   <span key={i}>
                     <span className="sep" aria-hidden>›</span>
@@ -242,27 +324,39 @@ export default function Page() {
                 <span className="hint">Esc goes back</span>
               </nav>
               <div className="drill-canvas">
-                {!frameFlows && <div className="center"><div className="spinner" /></div>}
-                {frameFlows && 'error' in frameFlows && (
-                  <div className="center"><div className="status-card">
-                    <h2>Can’t load this type’s flows</h2>
-                    <pre>{frameFlows.error}</pre>
-                  </div></div>
-                )}
-                {frameFlows && !('error' in frameFlows) && (
-                  <FlowView
-                    key={drill.length} flows={frameFlows} focus={frame.signature} map={paired!.map} classOf={paired!.classOf}
-                    selectedId={step?.id ?? null} onSelectStep={setStep} onOpen={openFlow}
+                {endpoint && endpointView && expansion && fullPaired && (
+                  <EndpointView
+                    endpoint={endpoint} rows={expansion.rows} empty={expansion.empty} loading={expansion.loading} error={rootError}
+                    map={fullPaired.map} classOf={fullPaired.classOf} selectedId={frame ? null : step?.id ?? null}
+                    onSelect={setStep} onToggleFold={toggleFold} onChoose={choose} onOpen={openFlow}
                   />
+                )}
+                {frame && (
+                  <div className="drill-layer">
+                    {!frameFlows && <div className="center"><div className="spinner" /></div>}
+                    {frameFlows && 'error' in frameFlows && (
+                      <div className="center"><div className="status-card">
+                        <h2>Can’t load this type’s flows</h2>
+                        <pre>{frameFlows.error}</pre>
+                      </div></div>
+                    )}
+                    {frameFlows && !('error' in frameFlows) && (
+                      <FlowView
+                        key={drill.length} flows={frameFlows} focus={frame.signature} map={paired!.map} classOf={paired!.classOf}
+                        selectedId={step?.id ?? null} onSelectStep={setStep} onOpen={openFlow}
+                      />
+                    )}
+                  </div>
                 )}
               </div>
             </div>
           )}
           {map && shownMap && (
             <>
-              {!frame && (
+              {!inFlow && (
                 <MapView
-                  map={paired!.map} interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
+                  map={shared!.map} originOf={shared!.originOf} rowsOf={shared!.rowsOf}
+                  interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
                   onAddComponent={addToRow} onConnect={connectNodes} onOpen={(id) => openType(id)}
                   fitKey={planning.focused ? `focus:${planSlug}` : 'all'}
                 />
@@ -285,23 +379,27 @@ export default function Page() {
                   <ul>{warnings.map((d, i) => <li key={i}>{d}</li>)}</ul>
                 </div>
               )}
+              {!inFlow && violationsOpen && map.violations.length > 0 && (
+                <ViolationsPanel violations={map.violations} onSelect={select} onClose={closeViolations} />
+              )}
             </>
           )}
         </div>
-        {frame && step && paired && (
+        {inFlow && step && stepPairs && (
           <StepInspector
-            key={step.id} selected={step} map={paired.map} classOf={paired.classOf} onOpen={openFlow} onClose={() => setStep(null)}
+            key={step.id} selected={step} map={stepPairs.map} classOf={stepPairs.classOf} onOpen={openFlow} onClose={() => setStep(null)}
           />
         )}
-        {!frame && map && shownMap && selected && !selectedPlanned && (
+        {!inFlow && map && shownMap && selected && !selectedPlanned && (
           <Inspector
             key={selected.id} map={shownMap} node={selected} iface={paired?.interfaceOf.get(selected.id) ?? null} onSelect={select} onClose={() => setSelectedId(null)}
             onMapState={setState} onReanalyze={analyze}
             flow={openFlowCheck(selected)} onOpenFlow={(signature) => openType(selected.id, signature)}
+            routes={routesOf(endpoints, selected.id)} onOpenEndpoint={openEndpoint}
             planning={{ map, plans: planning.plans, planSlug, run: planning.run }}
           />
         )}
-        {!frame && map && selectedPlanned && plannedEntry && (
+        {!inFlow && map && selectedPlanned && plannedEntry && (
           <PlanInspector
             key={`${selectedPlanned.slug}:${selectedPlanned.componentId}`}
             plan={plannedEntry.plan} slug={selectedPlanned.slug} component={plannedComponent} map={map}
@@ -309,9 +407,10 @@ export default function Page() {
             conventions={planning.conventions} run={planning.run} onSelect={select}
             onRenamed={(next) => renamed(selectedPlanned.slug, next)}
             onDelete={() => deletePlan(selectedPlanned.slug)} onClose={() => setSelectedId(null)}
+            flow={selected && selected.planned === null ? { check: openFlowCheck(selected), open: () => openType(selected.id) } : null}
           />
         )}
-        {!frame && map && !selected && planPanel && planSlug && planEntry && (
+        {!inFlow && map && !selected && planPanel && planSlug && planEntry && (
           <PlanInspector
             key={`plan:${planSlug}`}
             plan={planEntry.plan} slug={planSlug} component={null} map={map}

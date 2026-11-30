@@ -3,6 +3,9 @@ import type { ArchitectureMap } from '../map/buildMap.js';
 import { formatSignature } from '../profiles/schema.js';
 import { profileOf } from '../profiles/profileOf.js';
 import { sliceSlug, type NamedType, type Plan, type PlanComponent, type PlanStatus, type PlannedMethod } from './schema.js';
+import { DEFAULT_STYLE_ID } from '../styles/schema.js';
+import type { Violation } from '../styles/rules.js';
+import { planRow } from './mergeIntoMap.js';
 import { statusCounts } from './status.js';
 import { deriveTargets, type Targets } from './targets.js';
 
@@ -34,6 +37,10 @@ export interface PlanDetails {
   components: ComponentDetails[];
   connections: { from: string; to: string; payload: string | null }[];
   warnings: string[];
+  /** Id of the architecture style the plan is made in. */
+  style: string;
+  /** Map violations touching the plan's row. */
+  violations: Violation[];
 }
 
 const lastSegment = (id: string) => id.slice(id.lastIndexOf('.') + 1);
@@ -133,5 +140,14 @@ export function planDetails(
       from: names.get(k.from) ?? k.from, to: names.get(k.to) ?? k.to, payload: k.payload,
     })),
     warnings,
+    style: map?.style.id ?? DEFAULT_STYLE_ID,
+    violations: violationsOf(plan, map),
   };
+}
+
+function violationsOf(plan: Plan, map: ArchitectureMap | null): Violation[] {
+  if (!map) return [];
+  const row = planRow(map, plan.slice);
+  const inRow = new Set(map.nodes.filter((n) => n.row === row).map((n) => n.id));
+  return map.violations.filter((v) => inRow.has(v.from) || inRow.has(v.to));
 }

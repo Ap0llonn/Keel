@@ -34,7 +34,7 @@ catch (Exception e)
 var json = JsonSerializer.Serialize(facts, new JsonSerializerOptions
 {
     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    WriteIndented = true,
+    WriteIndented = false,
 });
 if (output is null) Console.WriteLine(json);
 else await File.WriteAllTextAsync(output, json);

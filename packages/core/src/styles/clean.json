@@ -1,0 +1,59 @@
+{
+  "id": "clean",
+  "displayName": "Clean Architecture",
+  "columns": [
+    {
+      "id": "presentation",
+      "label": "Presentation",
+      "subtitle": "API",
+      "role": "entry",
+      "place": [
+        { "project": "(\\.|^)(Api|Web|WebApi|Presentation|Host)$" },
+        { "namespace": "\\.(Api|Web|Presentation)(\\.|$)" }
+      ],
+      "fallbackFromLayer": "entry",
+      "planRoles": ["entry"]
+    },
+    {
+      "id": "application",
+      "label": "Application",
+      "subtitle": "use cases",
+      "role": "orchestration",
+      "place": [{ "project": "\\.Application$" }, { "namespace": "\\.Application(\\.|$)" }],
+      "fallbackFromLayer": "logic",
+      "planRoles": ["orchestration"]
+    },
+    {
+      "id": "domain",
+      "label": "Domain",
+      "subtitle": "entities",
+      "role": "model",
+      "place": [{ "project": "\\.(Domain|Core)$" }, { "namespace": "\\.(Domain|Core)(\\.|$)" }],
+      "fallbackFromLayer": null,
+      "planRoles": ["model"]
+    },
+    {
+      "id": "infrastructure",
+      "label": "Infrastructure",
+      "subtitle": "data & services",
+      "role": "data-access",
+      "place": [
+        { "project": "\\.(Infrastructure|Persistence|Data)$" },
+        { "namespace": "\\.(Infrastructure|Persistence)(\\.|$)" }
+      ],
+      "fallbackFromLayer": "data",
+      "planRoles": ["data-access"]
+    }
+  ],
+  "rows": { "source": "slices" },
+  "rules": {
+    "columns": {
+      "presentation": ["application", "domain"],
+      "application": ["domain"],
+      "domain": [],
+      "infrastructure": ["application", "domain"]
+    },
+    "rowsIndependent": false
+  },
+  "detect": { "projects": ["\\.Domain$", "\\.Application$", "\\.Infrastructure$"], "minMatches": 2 }
+}

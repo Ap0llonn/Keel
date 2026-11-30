@@ -77,6 +77,17 @@ describe('inferOperationNaming', () => {
 });
 
 describe('createSlicePlan', () => {
+  it('rejects the names of the Shared and Other rows', () => {
+    const { map, conventions } = setup();
+    expect(map.rows.some((r) => r.name === 'Shared' || r.name === 'Other')).toBe(false);
+    const make = (slice: string) => () => createSlicePlan({ slice, ops: [], now }, map, conventions, []);
+    expect(make('Shared')).toThrow(PlanEditError);
+    expect(make('Shared')).toThrow('"Shared" is reserved for Shared types');
+    expect(make('other')).toThrow('"other" is reserved for Other types');
+    expect(make('Others')).toThrow('"Others" is reserved for Other types');
+    expect(make('Order')).not.toThrow();
+  });
+
   it('expands a preset in the repo style', () => {
     const { map, conventions } = setup();
     const plan = createSlicePlan({ slice: 'Order', ops: ['get', 'list', 'create'], now }, map, conventions, []);

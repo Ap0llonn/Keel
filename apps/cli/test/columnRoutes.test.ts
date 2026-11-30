@@ -14,7 +14,7 @@ const t = (name: string, p: Partial<TypeFact> = {}): TypeFact => ({
   isAbstract: false, isStatic: false, ...p,
 });
 const facts: FactsDocument = {
-  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
+  schemaVersion: 3, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
   types: [
     t('OrdersController', {
       baseType: 'Microsoft.AspNetCore.Mvc.ControllerBase', attributes: ['ApiController', 'Route'],
@@ -88,7 +88,7 @@ describe('PUT /api/columns', () => {
     const body = await res.json();
     expect(body.status).toBe('ready');
     expect(node(body.map, 'App.OrderDto')).toMatchObject({ column: 'data', columnOverridden: true });
-    expect((await conv()).columns).toEqual({ 'App.OrderDto': 'data' });
+    expect((await conv()).columns).toEqual({ layered: { 'App.OrderDto': 'data' } });
     expect(await (await fetch(`${base}/api/map`)).json()).toEqual(body);
 
     const back = await put({ typeId: 'App.OrderDto', column: null });
@@ -100,9 +100,9 @@ describe('PUT /api/columns', () => {
   });
 
   it('rejects an invalid column, a bad body and an unknown type', async () => {
-    const bad = await put({ typeId: 'App.OrderDto', column: 'domain' });
+    const bad = await put({ typeId: 'App.OrderDto', column: 'nope' });
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: 'column must be entry, logic, data or null' });
+    expect(await bad.json()).toEqual({ error: 'column must be one of entry, logic, data or null' });
     for (const body of ['not json', JSON.stringify({ column: 'data' }), JSON.stringify({ typeId: 3, column: 'data' })]) {
       const r = await put(body);
       expect(r.status).toBe(400);
@@ -153,7 +153,7 @@ describe('PUT /api/columns', () => {
       expect(analysis).toBeDefined();
       await analysis;
       const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
-      expect(written.columns).toEqual({ 'App.OrderDto': 'data' });
+      expect(written.columns).toEqual({ layered: { 'App.OrderDto': 'data' } });
       const state = c.state();
       expect(state.status).toBe('ready');
       expect(node((state as { map: ArchitectureMap }).map, 'App.OrderDto')).toMatchObject({ column: 'data', columnOverridden: true });
@@ -174,8 +174,70 @@ describe('PUT /api/columns', () => {
         const r = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
         expect(r.status).toBe(200);
         const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
-        expect(written.columns).toEqual({ 'App.OrderDto': 'data' });
+        expect(written.columns).toEqual({ layered: { 'App.OrderDto': 'data' } });
       }
+    } finally {
+      s.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('validates and stores moves under the detected style', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sp-col-clean-'));
+    const c = new AnalysisController(async () => baseMap, baseMap);
+    const s = await start(root, c);
+    try {
+      const projects = { OrdersController: 'App.Api', CustomersController: 'App.Api', OrderService: 'App.Application', CustomerService: 'App.Application', OrderDto: 'App.Domain' };
+      const cleanFacts = { ...facts, types: facts.types.map((ty) => ({ ...ty, project: projects[ty.name as keyof typeof projects] })) };
+      await writeFacts(root, cleanFacts);
+      await writeConventions(root, inferConventions(cleanFacts, new Date('2026-11-29T00:00:00Z')));
+      const ok = await put({ typeId: 'App.OrderDto', column: 'domain' }, H, s.url);
+      expect(ok.status).toBe(200);
+      const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
+      expect(written.columns).toEqual({ clean: { 'App.OrderDto': 'domain' } });
+      const bad = await put({ typeId: 'App.OrderDto', column: 'entry' }, H, s.url);
+      expect(bad.status).toBe(400);
+      expect((await bad.json()).error).toMatch(/^column must be one of .*domain.* or null$/);
+    } finally {
+      s.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('validates against the detected style even when an old conventions file names another', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sp-col-nostyle-'));
+    const c = new AnalysisController(async () => baseMap, baseMap);
+    const s = await start(root, c);
+    try {
+      const projects = { OrdersController: 'App.Api', CustomersController: 'App.Api', OrderService: 'App.Application', CustomerService: 'App.Application', OrderDto: 'App.Domain' };
+      const cleanFacts = { ...facts, types: facts.types.map((ty) => ({ ...ty, project: projects[ty.name as keyof typeof projects] })) };
+      await writeFacts(root, cleanFacts);
+      const conventions = { ...inferConventions(cleanFacts, new Date('2026-11-29T00:00:00Z')), architecture: { style: 'layered', source: 'user-edited' } };
+      await writeConventions(root, conventions as never);
+      const bad = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
+      expect(bad.status).toBe(400);
+      const ok = await put({ typeId: 'App.OrderDto', column: 'domain' }, H, s.url);
+      expect(ok.status).toBe(200);
+      expect((await ok.json()).map.style).toMatchObject({ id: 'clean' });
+      const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
+      expect(written.columns).toEqual({ clean: { 'App.OrderDto': 'domain' } });
+    } finally {
+      s.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rewrites a legacy flat file as nested when moving under layered', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sp-col-legacy-'));
+    const c = new AnalysisController(async () => baseMap, baseMap);
+    const s = await start(root, c);
+    try {
+      await writeFacts(root, facts);
+      await writeConventions(root, { ...inferConventions(facts, new Date('2026-11-29T00:00:00Z')), columns: { 'App.OrderService': 'logic' } } as never);
+      const r = await put({ typeId: 'App.OrderDto', column: 'data' }, H, s.url);
+      expect(r.status).toBe(200);
+      const written = JSON.parse(await readFile(join(root, '.keel', 'conventions.json'), 'utf8'));
+      expect(written.columns).toEqual({ layered: { 'App.OrderService': 'logic', 'App.OrderDto': 'data' } });
     } finally {
       s.close();
       await rm(root, { recursive: true, force: true });

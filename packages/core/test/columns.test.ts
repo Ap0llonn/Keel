@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildTypeGraph, clusterTypes, CSHARP_PROFILE, inferConventions, isColumn, mergeConventions, placeColumns,
-  type Column, type FactsDocument, type TypeFact,
+  buildTypeGraph, clusterTypes, CSHARP_PROFILE, inferConventions, isLayerColumn, mergeConventions, placeColumns,
+  type LayerColumn, type FactsDocument, type TypeFact,
 } from '../src/index.js';
 import { m } from './fixtures.js';
 import { folderAppFacts } from './folderAppFixture.js';
@@ -9,9 +9,9 @@ import { makeType } from './helpers.js';
 
 const NOW = new Date('2026-11-29T00:00:00Z');
 
-function place(facts: FactsDocument, columns?: Record<string, Column>) {
-  const conventions = { ...inferConventions(facts, NOW), ...(columns ? { columns } : {}) };
-  return placeColumns(facts, buildTypeGraph(facts, CSHARP_PROFILE), clusterTypes(facts, CSHARP_PROFILE), conventions, CSHARP_PROFILE);
+function place(facts: FactsDocument, columns?: Record<string, LayerColumn>) {
+  const conventions = inferConventions(facts, NOW);
+  return placeColumns(facts, buildTypeGraph(facts, CSHARP_PROFILE), clusterTypes(facts, CSHARP_PROFILE), conventions, CSHARP_PROFILE, columns ?? {});
 }
 
 const appType = (name: string, p: Partial<TypeFact> = {}) =>
@@ -103,7 +103,7 @@ describe('placeColumns', () => {
     for (const columns of [
       { OrderDto: 'data', 'App.Orders.OrderDto': 'logic' },
       { 'App.Orders.OrderDto': 'logic', OrderDto: 'data' },
-    ] as Record<string, Column>[]) {
+    ] as Record<string, LayerColumn>[]) {
       const r = place(twin, columns);
       expect(r.placements.get('App.Orders.OrderDto')).toEqual({
         column: 'logic', reason: 'Logic: set in conventions.json', overridden: true, overrideKey: 'App.Orders.OrderDto',
@@ -116,10 +116,10 @@ describe('placeColumns', () => {
   });
 
   it('reports invalid and stale overrides and ignores them', () => {
-    const r = place(folderAppFacts(), { OrderDto: 'domain' as Column, GoneDto: 'data' });
+    const r = place(folderAppFacts(), { OrderDto: 'domain' as LayerColumn, GoneDto: 'data' });
     expect(r.warnings).toEqual([
-      'conventions.json: columns.OrderDto: must be entry, logic or data',
-      'conventions.json: columns.GoneDto: no such type',
+      'conventions.json: columns.layered.OrderDto: must be entry, logic or data',
+      'conventions.json: columns.layered.GoneDto: no such type',
     ]);
     expect(r.placements.get('App.OrderDto')!.column).toBe('entry');
   });
@@ -130,9 +130,9 @@ describe('placeColumns', () => {
   });
 
   it('recognises column values', () => {
-    expect(isColumn('entry')).toBe(true);
-    expect(isColumn('domain')).toBe(false);
-    expect(isColumn(1)).toBe(false);
+    expect(isLayerColumn('entry')).toBe(true);
+    expect(isLayerColumn('domain')).toBe(false);
+    expect(isLayerColumn(1)).toBe(false);
   });
 });
 
@@ -183,7 +183,7 @@ describe('placeColumns at size', () => {
     const graph = buildTypeGraph(facts, CSHARP_PROFILE);
     const clusters = clusterTypes(facts, CSHARP_PROFILE);
     const t0 = performance.now();
-    const r = placeColumns(facts, graph, clusters, conventions, CSHARP_PROFILE);
+    const r = placeColumns(facts, graph, clusters, conventions, CSHARP_PROFILE, {});
     const ms = performance.now() - t0;
     expect(r.placements.get('App.D7Dto')!.reason).toBe('Entry: in C1Controller.A2');
     expect(r.placements.get('App.D7Request')!.reason).toBe('Entry: in C1Controller.A2');

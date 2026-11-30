@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import {
   planMethodOnExisting, removeComponent, removeMethod, setStatus, sliceSlug, updateMethod,
-  type ArchitectureMap, type Column, type MapState, type Plan, type PlanningMap, type PlanningNode,
+  type ArchitectureMap, type MapEndpoint, type MapState, type Plan, type PlanningMap, type PlanningNode,
 } from '@keel/core';
 import { setColumn } from '../lib/api';
 import { displayName } from '../lib/names';
 import { activityFor, plannedOnExisting } from '../lib/planning';
-import { COLUMN_LABEL, columnOverride, roleVar } from '../lib/roles';
+import { columnOverride, roleVar } from '../lib/roles';
+import { violationsOf } from '../lib/violations';
 import type { PlanOp } from '../lib/usePlanning';
 import { ActivityList, ErrorText, MethodEditor, StatusSelect } from './PlanFields';
 
@@ -27,6 +28,9 @@ interface Props {
   flow: { ok: true } | { ok: false; reason: string };
   /** Opens the method flows, focused on `signature` when given. */
   onOpenFlow: (signature?: string) => void;
+  /** The HTTP endpoints this type serves (a controller); empty otherwise. */
+  routes: MapEndpoint[];
+  onOpenEndpoint: (id: string) => void;
   planning: {
     /** The analyzed map, which edit ops resolve types against. */
     map: ArchitectureMap;
@@ -37,11 +41,11 @@ interface Props {
   };
 }
 
-export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onReanalyze, flow, onOpenFlow, planning }: Props) {
+export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onReanalyze, flow, onOpenFlow, routes, onOpenEndpoint, planning }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [columnError, setColumnError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
-  const move = async (column: Column | null) => {
+  const move = async (column: string | null) => {
     setMoving(true);
     try {
       onMapState(await setColumn(node.id, column));
@@ -80,6 +84,9 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
     );
 
   const override = columnOverride(node);
+  const columnLabel = (id: string) => map.columns.find((c) => c.id === id)?.label ?? id;
+  // A pair card stands for the class and its interface: show the violations of both.
+  const violations = [...new Set([...violationsOf(map, node.id), ...(iface ? violationsOf(map, iface.id) : [])])];
 
   return (
     <aside className="inspector" aria-label="Type details">
@@ -95,15 +102,15 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
         type="button" className="btn small open-flow" disabled={!flow.ok} title={flow.ok ? undefined : flow.reason}
         onClick={() => onOpenFlow()}
       >Open flow</button>
-      <p className="column-line">Column: {COLUMN_LABEL[node.column]} — {node.columnReason}</p>
+      <p className="column-line">Column: {columnLabel(node.column)} — {node.columnReason}</p>
       <div className="column-controls">
         <label>
           Move to{' '}
           <select
             value={node.column} disabled={moving} aria-label="Move to column"
-            onChange={(e) => void move(e.target.value as Column)}
+            onChange={(e) => void move(e.target.value)}
           >
-            {(['entry', 'logic', 'data'] as const).map((c) => <option key={c} value={c}>{COLUMN_LABEL[c]}</option>)}
+            {map.columns.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </label>
         {override.kind === 'id' && (
@@ -119,10 +126,31 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
       {columnError?.includes('Re-analyze once') && (
         <button type="button" className="btn small" onClick={onReanalyze}>Re-analyze</button>
       )}
+      {violations.length > 0 && (
+        <section aria-label="Violations" className="violations-section">
+          <h4>Violations ({violations.length})</h4>
+          <ul>{violations.map((v, i) => <li key={`${v.from}>${v.to}>${v.edgeKind}>${i}`}>{v.message}</li>)}</ul>
+        </section>
+      )}
       {node.missing && (
         <p className="warning-note" role="note">
           ⚠ Missing: this type is no longer in the analyzed code. The plan keeps the reference until you remove it.
         </p>
+      )}
+
+      {routes.length > 0 && (
+        <section aria-label="Routes">
+          <h4>Routes</h4>
+          <ul>
+            {routes.map((r) => (
+              <li key={r.id}>
+                <button type="button" className="link" title="Open this endpoint’s flow" onClick={() => onOpenEndpoint(r.id)}>
+                  {r.httpMethod} {r.route}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       <section aria-label="Planned methods">

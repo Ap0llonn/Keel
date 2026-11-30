@@ -10,7 +10,7 @@ describe('parseFacts', () => {
   });
 
   it('rejects wrong schemaVersion', () => {
-    const bad = { ...makeFacts({}), schemaVersion: 1 };
+    const bad = { ...makeFacts({}), schemaVersion: 2 };
     try {
       parseFacts(bad);
       expect.fail('should throw');
@@ -87,6 +87,26 @@ describe('parseFacts', () => {
         bad.steps[0]!.span = span;
         expect(() => parseFacts(withFlow(bad))).toThrow(FactsValidationError);
       }
+    });
+  });
+
+  describe('step dispatched', () => {
+    const withStep = (extra: Record<string, unknown>) => {
+      const step = { kind: 'call', target: null, implementations: [], awaited: false, span: 0, context: [], notImplemented: false, ...extra };
+      const method = { ...m('Run'), flow: { spans: [{ file: 'A.cs', startLine: 1, endLine: 1, text: 'x' }], steps: [step] } };
+      return makeFacts({ types: [makeType({ name: 'A', methods: [method] })] });
+    };
+
+    it('accepts a call step with dispatched: true', () => {
+      expect(() => parseFacts(withStep({ dispatched: true }))).not.toThrow();
+    });
+
+    it('accepts a step without dispatched', () => {
+      expect(() => parseFacts(withStep({}))).not.toThrow();
+    });
+
+    it('rejects dispatched: false', () => {
+      expect(() => parseFacts(withStep({ dispatched: false }))).toThrow(FactsValidationError);
     });
   });
 });

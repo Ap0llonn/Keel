@@ -1,4 +1,4 @@
-import type { Column, MapNode, Span, Step, TypeFlows } from '@keel/core';
+import type { MapNode, Span, Step, TypeFlows } from '@keel/core';
 import { GAP, LANE_W, NODE_H } from './layout';
 import { displayName } from './names';
 
@@ -37,10 +37,21 @@ export function resolveCall(
     const node = map.nodes.find((n) => n.id === typeId);
     return node?.methods.some((m) => m.signature === t.signature && m.hasFlow) ? { typeId, signature: t.signature } : null;
   };
-  const impls = step.implementations.map(openable).filter((f): f is DrillFrame => f !== null);
-  if (impls.length === 1) return { kind: 'open', frame: impls[0] };
-  if (impls.length > 1) return { kind: 'choose', options: impls };
-  const direct = openable(step.target);
+  // Decided on the implementation count, not on how many are openable: better not drillable than wrong.
+  const { implementations } = step;
+  if (implementations.length > 1) {
+    const options = implementations.map(openable).filter((f): f is DrillFrame => f !== null);
+    return options.length > 0 ? { kind: 'choose', options } : { kind: 'none' };
+  }
+  if (implementations.length === 1) {
+    const only = openable(implementations[0]!);
+    return only ? { kind: 'open', frame: only } : { kind: 'none' };
+  }
+  // No implementation listed for an interface call: its paired class is a guess, so it is not drillable.
+  const target = step.target;
+  if (!target || classOf.has(target.typeId)) return { kind: 'none' };
+  if (map.nodes.find((n) => n.id === target.typeId)?.typeKind === 'interface') return { kind: 'none' };
+  const direct = openable(target);
   return direct ? { kind: 'open', frame: direct } : { kind: 'none' };
 }
 
@@ -66,14 +77,14 @@ export function spanLines(span: Span): { n: number | null; text: string }[] {
 /**
  * How a call node reads: `Type.Method` of the implementation it opens (with the interface it is called through),
  * or of the target; the implementation count when there are several; the map column of the type it lands on
- * (null when that type is not on the map).
+ * (null when that type is not on the map); whether the call goes through a mediator (dispatched).
  */
 export function callView(
   step: Step,
   resolution: CallResolution,
   map: { nodes: MapNode[] },
   classOf: Map<string, string>,
-): { label: string; via: string | null; implementations: number; column: Column | null } {
+): { label: string; via: string | null; implementations: number; column: string | null; mediator: boolean } {
   const target = step.target!;
   const opened = resolution.kind === 'open' ? resolution.frame : null;
   const typeId = opened?.typeId ?? target.typeId;
@@ -83,9 +94,23 @@ export function callView(
   return {
     label: `${displayName(typeId)}.${method}`,
     via: opened && opened.typeId !== target.typeId ? displayName(target.typeId) : null,
-    implementations: !opened && step.implementations.length > 1 ? step.implementations.length : 0,
+    implementations: step.implementations.length > 1 ? step.implementations.length : 0,
     column: onMap?.column ?? null,
+    mediator: step.dispatched === true,
   };
+}
+
+/** Flows fetched per type id, tagged with the analysis (map `generatedAt`) they were read under. */
+export type FlowCache = Record<string, { gen: string; data: TypeFlows | { error: string } }>;
+
+/** A type's flows are fetched once per analysis. */
+export function needsFetch(cache: FlowCache, typeId: string, gen: string): boolean {
+  return cache[typeId]?.gen !== gen;
+}
+
+/** Stores a fetched result unless it was read under an older analysis than `currentGen`. */
+export function storeFlow(cache: FlowCache, typeId: string, entry: FlowCache[string], currentGen: string): FlowCache {
+  return entry.gen === currentGen ? { ...cache, [typeId]: entry } : cache;
 }
 
 export interface FlowNode {

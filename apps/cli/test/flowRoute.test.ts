@@ -18,7 +18,7 @@ const t = (id: string, name: string, p: Partial<TypeFact> = {}): TypeFact => ({
   isAbstract: false, isStatic: false, ...p,
 });
 const facts: FactsDocument = {
-  schemaVersion: 2, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
+  schemaVersion: 3, language: 'csharp', solutionPath: 'A.sln', projects: [], registrations: [], endpoints: [], diagnostics: [],
   types: [
     t('App.Svc', 'Svc', {
       methods: [{ name: 'Run', signature: 'Run()', returnType: 'int', parameters: [], isAsync: false, accessibility: 'public', attributes: [], bodyKind: 'implemented', flow }],
@@ -35,9 +35,11 @@ describe('GET /api/flow', () => {
   let repoRoot: string;
   let emptyRoot: string;
   const closers: (() => void)[] = [];
+  const staticDirs: string[] = [];
 
   const start = async (root: string) => {
     const dir = await mkdtemp(join(tmpdir(), 'sp-static-'));
+    staticDirs.push(dir);
     await writeFile(join(dir, 'index.html'), 'x');
     const map = {} as ArchitectureMap;
     const s = createAppServer({ controller: new AnalysisController(async () => map, map), staticDir: dir, repoRoot: root });
@@ -57,6 +59,7 @@ describe('GET /api/flow', () => {
     closers.forEach((c) => c());
     await rm(repoRoot, { recursive: true, force: true });
     await rm(emptyRoot, { recursive: true, force: true });
+    await Promise.all(staticDirs.map((d) => rm(d, { recursive: true, force: true })));
   });
 
   const get = (q: string, url = base) => fetch(`${url}/api/flow${q}`);

@@ -19,27 +19,44 @@ public static partial class FlowBuilder
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
 
-    /// <summary>The method's flow, or null when it has no body (abstract, extern, interface, partial definition).</summary>
     /// <summary>
     /// The method's flow, or null when it has no body (abstract, extern, interface, partial definition).
     /// <paramref name="implementations"/> (from <see cref="Implementations.Collect"/>) fills the implementations of
-    /// interface and virtual/abstract calls; without it they stay empty.
+    /// interface and virtual/abstract calls; without it they stay empty. <paramref name="handlers"/> (from
+    /// <see cref="Handlers.Collect"/>) turns MediatR <c>Send</c>/<c>Publish</c> into calls to the handler's <c>Handle</c>.
     /// </summary>
     public static FlowFact? Build(IMethodSymbol m, Compilation c, string repoRoot, ISet<string> solutionIds,
-        ImplementationTable? implementations = null) =>
-        Declaration(m) is { } decl ? Walk(decl, c, repoRoot, solutionIds, implementations) : null;
+        ImplementationTable? implementations = null, HandlerTable? handlers = null) =>
+        Declaration(m) is { } decl ? Walk(decl, c, repoRoot, solutionIds, implementations, handlers) : null;
 
     /// <summary>
     /// The flow of the type's primary public constructor (the one <c>constructorDependencies</c> lists), or null when
     /// it only assigns fields/properties from parameters, when there is none, and for records.
     /// </summary>
     public static FlowFact? ConstructorFlow(INamedTypeSymbol t, Compilation c, string repoRoot, ISet<string> solutionIds,
-        ImplementationTable? implementations = null)
+        ImplementationTable? implementations = null, HandlerTable? handlers = null)
     {
         if (t.IsRecord || PrimaryConstructor(t) is not { } ctor || Declaration(ctor) is not { } decl) return null;
         var statements = decl.Body is { } body ? body.Statements.Cast<SyntaxNode>() : [decl.ExpressionBody!.Expression];
         if (statements.All(s => IsParameterAssignment(s, c.GetSemanticModel(decl.SyntaxTree)))) return null;
-        return Walk(decl, c, repoRoot, solutionIds, implementations);
+        return Walk(decl, c, repoRoot, solutionIds, implementations, handlers);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="build"/> for <paramref name="m"/>; when it throws, records a warning and returns null:
+    /// one odd body must not kill the analysis.
+    /// </summary>
+    public static FlowFact? Guarded(IMethodSymbol m, Func<FlowFact?> build, ICollection<string> diagnostics)
+    {
+        try
+        {
+            return build();
+        }
+        catch (Exception e)
+        {
+            diagnostics.Add($"Warning: no flow for {Symbols.Id(m.ContainingType)}.{Symbols.Signature(m)}: {e.Message}");
+            return null;
+        }
     }
 
     /// <summary>The public, explicitly declared instance constructor with the most parameters.</summary>
@@ -56,33 +73,49 @@ public static partial class FlowBuilder
             .FirstOrDefault(d => d.Body is not null || d.ExpressionBody is not null);
 
     private static FlowFact Walk(BaseMethodDeclarationSyntax decl, Compilation c, string repoRoot, ISet<string> solutionIds,
-        ImplementationTable? implementations)
+        ImplementationTable? implementations, HandlerTable? handlers)
     {
         var walker = new Walker(
             c.GetSemanticModel(decl.SyntaxTree), Symbols.RelativePath(decl.SyntaxTree.FilePath, repoRoot), solutionIds,
-            implementations ?? ImplementationTable.Empty);
+            implementations ?? ImplementationTable.Empty, handlers ?? HandlerTable.Empty);
         // An expression body is one pseudo-statement.
         walker.Add((SyntaxNode?)decl.Body ?? decl.ExpressionBody!);
         walker.FlushCode();
         return new FlowFact(walker.Spans, walker.Steps);
     }
 
-    /// <summary><c>x = param;</c> or <c>this.x = param;</c> where x is a field or property of the type.</summary>
+    /// <summary>
+    /// <c>x = param;</c>, <c>this.x = param;</c> or <c>x = param ?? throw ...;</c> where x is a field or property of
+    /// the type, or a guard <c>ArgumentNullException.ThrowIfNull(param);</c>.
+    /// </summary>
     private static bool IsParameterAssignment(SyntaxNode node, SemanticModel model)
     {
         if (node is ExpressionStatementSyntax statement) node = statement.Expression;
-        return node is AssignmentExpressionSyntax assignment
-               && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+        if (node is InvocationExpressionSyntax guard)
+            return model.GetSymbolInfo(guard).Symbol is IMethodSymbol { Name: "ThrowIfNull" } method
+                   && method.ContainingType.ToDisplayString() == "System.ArgumentNullException"
+                   && guard.ArgumentList.Arguments.Count == 1
+                   && IsParameter(guard.ArgumentList.Arguments[0].Expression, model);
+        if (node is not AssignmentExpressionSyntax assignment) return false;
+        var right = assignment.Right is BinaryExpressionSyntax { Right: ThrowExpressionSyntax } coalesce
+                    && coalesce.IsKind(SyntaxKind.CoalesceExpression)
+            ? coalesce.Left
+            : assignment.Right;
+        return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
                && assignment.Left is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }
                && model.GetSymbolInfo(assignment.Left).Symbol is IFieldSymbol or IPropertySymbol
-               && assignment.Right is IdentifierNameSyntax
-               && model.GetSymbolInfo(assignment.Right).Symbol is IParameterSymbol;
+               && IsParameter(right, model);
     }
+
+    private static bool IsParameter(ExpressionSyntax expression, SemanticModel model) =>
+        expression is IdentifierNameSyntax && model.GetSymbolInfo(expression).Symbol is IParameterSymbol;
 
     private sealed class Walker(
         SemanticModel model, string file, ISet<string> solutionIds,
-        ImplementationTable implementations)
+        ImplementationTable implementations, HandlerTable handlers)
     {
+        private static readonly HashSet<string> Mediators = ["MediatR.IMediator", "MediatR.ISender", "MediatR.IPublisher"];
+
         public List<SpanFact> Spans { get; } = [];
         public List<StepFact> Steps { get; } = [];
         private readonly List<SyntaxNode> _code = [];      // consecutive leaf statements, all in the current context
@@ -94,7 +127,10 @@ public static partial class FlowBuilder
             switch (node)
             {
                 case BlockSyntax block:
+                    // Code runs never cross a brace (bare blocks, lock, fixed, checked, unsafe have no tag).
+                    FlushCode();
                     foreach (var statement in block.Statements) Add(statement);
+                    FlushCode();
                     break;
                 case LabeledStatementSyntax labeled:
                     Add(labeled.Statement);
@@ -163,6 +199,10 @@ public static partial class FlowBuilder
                         Nested(clause, clause.Block);
                     }
                     if (s.Finally is { } fin) Nested(fin, fin.Block);
+                    break;
+                case LocalFunctionStatementSyntax { Body: null, ExpressionBody: null } s:
+                    // extern: a declaration only.
+                    Leaf(s);
                     break;
                 case LocalFunctionStatementSyntax s:
                     // Steps sit where the local function is declared; calls to it are code.
@@ -238,14 +278,24 @@ public static partial class FlowBuilder
         private void EmitCalls(List<Call> calls, int span)
         {
             foreach (var call in calls)
-                Steps.Add(new StepFact(
-                    Kind: "call",
-                    Target: new TargetFact(Symbols.Id(call.Target.ContainingType), Symbols.Signature(call.Target)),
-                    Implementations: implementations.For(call.Bound, call.Receiver),
-                    Awaited: call.Awaited,
-                    Span: span,
-                    Context: call.Context,
-                    NotImplemented: false));
+                Steps.Add(call.Handlers is { } dispatched
+                    ? new StepFact(
+                        Kind: "call",
+                        Target: dispatched[0],
+                        Implementations: dispatched.Count > 1 ? dispatched : [],
+                        Awaited: call.Awaited,
+                        Span: span,
+                        Context: call.Context,
+                        NotImplemented: false,
+                        Dispatched: true)
+                    : new StepFact(
+                        Kind: "call",
+                        Target: new TargetFact(Symbols.Id(call.Target.ContainingType), Symbols.Signature(call.Target)),
+                        Implementations: implementations.For(call.Bound, call.Receiver),
+                        Awaited: call.Awaited,
+                        Span: span,
+                        Context: call.Context,
+                        NotImplemented: false));
         }
 
         private StepFact Code(int span, bool notImplemented) =>
@@ -254,9 +304,11 @@ public static partial class FlowBuilder
         /// <summary>
         /// <paramref name="Target"/> is the original definition; <paramref name="Bound"/> keeps closed generic types;
         /// <paramref name="Receiver"/> is the static type of the object called on (null for <c>base.</c> calls).
+        /// <paramref name="Handlers"/> is set (non-empty) for a MediatR dispatch: the step targets the handlers instead.
         /// </summary>
         private sealed record Call(
-            IMethodSymbol Target, IMethodSymbol Bound, ITypeSymbol? Receiver, bool Awaited, IReadOnlyList<TagFact> Context);
+            IMethodSymbol Target, IMethodSymbol Bound, ITypeSymbol? Receiver, bool Awaited, IReadOnlyList<TagFact> Context,
+            IReadOnlyList<TargetFact>? Handlers = null);
 
         /// <summary>
         /// Post-order walk: receiver and arguments are evaluated before the invocation itself. <paramref name="tags"/>
@@ -272,7 +324,14 @@ public static partial class FlowBuilder
                 if (tag is not null) tags.RemoveAt(tags.Count - 1);
             }
 
-            if (node is InvocationExpressionSyntax invocation && SolutionTarget(invocation) is var (target, bound))
+            // Before the solution check: MediatR stubs declared in source are solution types, and the dispatch must win.
+            if (node is InvocationExpressionSyntax dispatch && Dispatch(dispatch) is { } dispatchBound)
+            {
+                // No handler found: no step at all, so the statement stays code.
+                if (Handlers(dispatch) is { Count: > 0 } found)
+                    calls.Add(new Call(dispatchBound, dispatchBound, null, IsAwaited(dispatch), [.. tags], found));
+            }
+            else if (node is InvocationExpressionSyntax invocation && SolutionTarget(invocation) is var (target, bound))
                 calls.Add(new Call(target, bound, Receiver(invocation.Expression), IsAwaited(invocation), [.. tags]));
             else if (node is ArgumentSyntax argument && MethodGroup(argument) is var (group, groupBound, callee))
                 calls.Add(new Call(group, groupBound, Receiver(argument.Expression), false, [.. tags, Tag("lambda", "passed to " + callee)]));
@@ -316,7 +375,8 @@ public static partial class FlowBuilder
         }
 
         private bool IsSolutionMethod(IMethodSymbol target) =>
-            target.MethodKind == MethodKind.Ordinary && solutionIds.Contains(Symbols.Id(target.ContainingType));
+            target.MethodKind == MethodKind.Ordinary && !target.IsImplicitlyDeclared
+            && solutionIds.Contains(Symbols.Id(target.ContainingType));
 
         /// <summary>The tag a child adds when it is the body of a block, lambda or conditional branch of its parent.</summary>
         private static TagFact? ChildTag(SyntaxNode parent, SyntaxNode child) => parent switch
@@ -376,6 +436,19 @@ public static partial class FlowBuilder
             var target = bound.ReducedFrom ?? bound.OriginalDefinition;
             return IsSolutionMethod(target) ? (target, bound) : null;
         }
+
+        /// <summary>The bound method when <paramref name="invocation"/> is <c>Send</c>/<c>Publish</c> on a MediatR mediator interface.</summary>
+        private IMethodSymbol? Dispatch(InvocationExpressionSyntax invocation) =>
+            model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "Send" or "Publish" } bound
+            && Mediators.Contains(Symbols.Id(bound.ContainingType))
+                ? bound
+                : null;
+
+        /// <summary>The handlers of the message: the static type of the first argument.</summary>
+        private IReadOnlyList<TargetFact> Handlers(InvocationExpressionSyntax invocation) =>
+            invocation.ArgumentList.Arguments.FirstOrDefault() is { } first && model.GetTypeInfo(first.Expression).Type is { } message
+                ? handlers.For(message)
+                : [];
 
         private static bool IsAwaited(ExpressionSyntax expression)
         {

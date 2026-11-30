@@ -20,7 +20,7 @@ export async function writeFacts(repoRoot: string, facts: FactsDocument): Promis
   await mkdir(join(repoRoot, '.keel'), { recursive: true });
   await ensurePlannerGitignore(repoRoot, ['facts.json']);
   const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(facts, null, 2)}\n`, 'utf8');
+  await writeFile(tmp, `${JSON.stringify(facts)}\n`, 'utf8');
   await rename(tmp, path);
   return path;
 }

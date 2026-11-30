@@ -1,8 +1,10 @@
 'use client';
 
+import { useCallback, useState } from 'react';
 import type { ArchitectureMap, Plan } from '@keel/core';
 import { sliceSlug } from '@keel/core';
 import type { SaveIndicator } from '../lib/planning';
+import { EndpointList } from './EndpointList';
 
 interface Props {
   map: ArchitectureMap | null;
@@ -12,6 +14,10 @@ interface Props {
   warningCount: number;
   warningsOpen: boolean;
   onToggleWarnings: () => void;
+  violationsOpen: boolean;
+  onToggleViolations: () => void;
+  /** Opens the endpoint view for an endpoint id. */
+  onOpenEndpoint: (id: string) => void;
   planning: {
     plans: Plan[];
     planSlug: string | null;
@@ -28,15 +34,45 @@ interface Props {
 
 const SAVE_CLASS: Record<string, string> = { 'Saving…': 'saving', Saved: 'saved', 'Save failed': 'failed', Conflict: 'failed' };
 
-export function Header({ map, analyzing, onAnalyze, warningCount, warningsOpen, onToggleWarnings, planning }: Props) {
+export function Header({
+  map, analyzing, onAnalyze, warningCount, warningsOpen, onToggleWarnings, violationsOpen, onToggleViolations, onOpenEndpoint, planning,
+}: Props) {
+  const [endpointsOpen, setEndpointsOpen] = useState(false);
+  const closeEndpoints = useCallback(() => setEndpointsOpen(false), []);
+  const endpoints = map?.endpoints ?? [];
   const generated = map?.generatedAt ? new Date(map.generatedAt).toLocaleString() : null;
   const plans = [...planning.plans].sort((a, b) => a.slice.localeCompare(b.slice));
   return (
     <header className="header">
       <span className="brand">Keel</span>
       {map && <span className="solution">{map.solutionPath}</span>}
+      {map && (
+        <span
+          className="style-label" role="note" title={`Detected: ${map.style.reason}`}
+          aria-label={`Architecture style: ${map.style.displayName}. Detected: ${map.style.reason}`}
+        >{map.style.displayName}</span>
+      )}
+      {map && map.violations.length > 0 && (
+        <button className="violations-toggle" onClick={onToggleViolations} aria-expanded={violationsOpen}>
+          {map.violations.length} violation{map.violations.length > 1 ? 's' : ''}
+        </button>
+      )}
       {generated && <span className="solution">analyzed {generated}</span>}
       <span className="spacer" />
+      {endpoints.length > 0 && (
+        <div className="endpoints-menu">
+          <button
+            type="button" className={`btn endpoints-toggle${endpointsOpen ? ' active' : ''}`}
+            aria-expanded={endpointsOpen} aria-haspopup="dialog" onClick={() => setEndpointsOpen((o) => !o)}
+          >Endpoints</button>
+          {endpointsOpen && (
+            <EndpointList
+              endpoints={endpoints} onClose={closeEndpoints}
+              onOpen={(id) => { setEndpointsOpen(false); onOpenEndpoint(id); }}
+            />
+          )}
+        </div>
+      )}
       {map && (
         <div className="plan-tools" role="group" aria-label="Planning">
           <button

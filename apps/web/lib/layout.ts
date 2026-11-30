@@ -1,6 +1,5 @@
 import { plannedColumn } from '@keel/core';
-import type { ArchitectureMap, Column, Conventions, MapNode, PlanningNode } from '@keel/core';
-import { COLUMN_LABEL } from './roles';
+import type { ArchitectureMap, Conventions, MapNode, PlanningNode } from '@keel/core';
 
 export const NODE_W = 280;
 export const NODE_H = 52;
@@ -8,38 +7,35 @@ export const GAP = 14;
 export const LANE_W = 320;
 export const ROW_PAD = 28;
 export const HEADER_H = 40;
-const COLUMNS: Column[] = ['entry', 'logic', 'data'];
-export const COLUMN_ROLE: Record<Column, string> = { entry: 'entry', logic: 'orchestration', data: 'data-access' };
 
 export interface PositionedNode { id: string; x: number; y: number; columnIndex: number; rowIndex: number }
 export interface Band { name: string; y: number; height: number }
-export interface LayoutColumn { column: Column; label: string; role: string; x: number }
+export interface LayoutColumn { column: string; label: string; role: string; x: number }
 /** Room for the "+" button in one column cell of a planned row. */
-export interface Slot { slug: string; row: string; column: Column; kinds: string[]; x: number; y: number }
+export interface Slot { slug: string; row: string; column: string; kinds: string[]; x: number; y: number }
 
 /**
  * Kinds (in lane order) a planned node would land in `column`: core's `plannedColumn`, so the "+" offering a kind
- * and the node it creates always agree (ties go to logic; empty kinds by role).
+ * and the node it creates always agree (ties go to the style's tie column; empty kinds by role).
  */
-export function kindsOfColumn(map: Pick<ArchitectureMap, 'lanes' | 'nodes'>, column: Column): string[] {
+export function kindsOfColumn(map: Pick<ArchitectureMap, 'lanes' | 'nodes' | 'style'>, column: string): string[] {
   const full = map as ArchitectureMap;
   const conventions = { layers: [] } as unknown as Conventions;
   return map.lanes.filter((l) => plannedColumn(full, l.kind, conventions) === column).map((l) => l.kind);
 }
 
 /**
- * Deterministic grid: three columns (entry, logic, data), one band per slice row.
+ * Deterministic grid: the map's style columns, in map order, one band per slice row.
  * Rows named in `plannedRows` (empty or not) get one "+" slot below the nodes of every column cell.
  */
 export function layoutMap(
-  map: Pick<ArchitectureMap, 'lanes' | 'rows'> & {
+  map: Pick<ArchitectureMap, 'lanes' | 'rows' | 'columns' | 'style'> & {
     nodes: (MapNode | PlanningNode)[];
     plannedRows?: { name: string; slug: string }[];
   },
 ): { nodes: PositionedNode[]; rows: Band[]; columns: LayoutColumn[]; slots: Slot[] } {
-  const columns: LayoutColumn[] = COLUMNS.map((column, i) => ({
-    column, label: COLUMN_LABEL[column], role: COLUMN_ROLE[column], x: i * LANE_W,
-  }));
+  const columns: LayoutColumn[] = map.columns.map((c, i) => ({ column: c.id, label: c.label, role: c.role, x: i * LANE_W }));
+  const columnIndex = new Map(columns.map((c, i) => [c.column, i]));
   const laneOrder = new Map(map.lanes.map((l, i) => [l.kind, i]));
   const laneRank = (lane: string | null) => (lane !== null && laneOrder.has(lane) ? laneOrder.get(lane)! : map.lanes.length);
 
@@ -54,7 +50,8 @@ export function layoutMap(
   // Group into cells (row x column): interfaces first, then lane order, then name.
   const cells = new Map<string, (MapNode | PlanningNode)[]>();
   for (const n of map.nodes) {
-    const key = `${rowIndex.get(n.row)}:${COLUMNS.indexOf(n.column)}`;
+    // A node in a column the style does not have (should not happen) goes to the first column.
+    const key = `${rowIndex.get(n.row)}:${columnIndex.get(n.column) ?? 0}`;
     const list = cells.get(key);
     if (list) list.push(n);
     else cells.set(key, [n]);
