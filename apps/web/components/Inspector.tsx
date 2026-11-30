@@ -18,7 +18,7 @@ interface Props {
   map: PlanningMap;
   node: PlanningNode;
   /** The interface shown on the same card, if any. */
-  iface: PlanningNode | null;
+  ifaces: PlanningNode[];
   onSelect: (id: string) => void;
   onClose: () => void;
   /** Hands a fresh map state (from moving a type) to the page. */
@@ -41,7 +41,7 @@ interface Props {
   };
 }
 
-export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onReanalyze, flow, onOpenFlow, routes, onOpenEndpoint, planning }: Props) {
+export function Inspector({ map, node, ifaces, onSelect, onClose, onMapState, onReanalyze, flow, onOpenFlow, routes, onOpenEndpoint, planning }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [columnError, setColumnError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -61,7 +61,7 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
   const act = (slug: string, op: PlanOp, opts?: { immediate?: boolean }) => setError(planning.run(slug, op, opts));
   const role = map.lanes.find((l) => l.kind === node.lane)?.role ?? 'other';
   // A pair card stands for the class and its interface: callers usually depend on the interface.
-  const usedBy = [...new Set(map.edges.filter((e) => (e.to === node.id || e.to === iface?.id) && e.kind === 'uses').map((e) => e.from))];
+  const usedBy = [...new Set(map.edges.filter((e) => (e.to === node.id || ifaces.some((i) => i.id === e.to)) && e.kind === 'uses').map((e) => e.from))];
   const implementsIds = map.edges.filter((e) => e.from === node.id && e.kind === 'implements').map((e) => e.to);
   const implementedBy = map.edges.filter((e) => e.to === node.id && e.kind === 'implements').map((e) => e.from);
   const inheritsFrom = map.edges.filter((e) => e.from === node.id && e.kind === 'inherits').map((e) => e.to);
@@ -86,12 +86,12 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
   const override = columnOverride(node);
   const columnLabel = (id: string) => map.columns.find((c) => c.id === id)?.label ?? id;
   // A pair card stands for the class and its interface: show the violations of both.
-  const violations = [...new Set([...violationsOf(map, node.id), ...(iface ? violationsOf(map, iface.id) : [])])];
+  const violations = [...new Set([...violationsOf(map, node.id), ...ifaces.flatMap((i) => violationsOf(map, i.id))])];
 
   return (
     <aside className="inspector" aria-label="Type details">
       <button className="close" onClick={onClose} aria-label="Close details">×</button>
-      <h3>{iface ? `${displayName(iface.name)} / ${displayName(node.name)}` : displayName(node.name)}</h3>
+      <h3>{displayName(node.name)}</h3>
       <div className="sub">
         <span className="badge" style={{ ['--badge' as string]: roleVar(role) }}>{node.kind ?? 'Unassigned'}</span>
         <span>{node.typeKind}</span>
@@ -211,8 +211,8 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
         )}
       </section>
 
-      {iface && (
-        <section aria-label="Interface">
+      {ifaces.map((iface) => (
+        <section key={iface.id} aria-label="Interface">
           <h4>Interface {displayName(iface.name)} ({iface.methods.length})</h4>
           <p className="muted">{iface.file}</p>
           {iface.methods.length === 0 ? <p className="empty">None</p> : (
@@ -223,7 +223,7 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
             </ul>
           )}
         </section>
-      )}
+      ))}
 
       {node.properties.length > 0 && (
         <section>

@@ -356,7 +356,7 @@ export default function Page() {
               {!inFlow && (
                 <MapView
                   map={shared!.map} originOf={shared!.originOf} rowsOf={shared!.rowsOf}
-                  interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
+                  interfacesOf={paired!.interfacesOf} selectedId={selectedId} onSelect={select}
                   onAddComponent={addToRow} onConnect={connectNodes} onOpen={(id) => openType(id)}
                   fitKey={planning.focused ? `focus:${planSlug}` : 'all'}
                 />
@@ -392,7 +392,7 @@ export default function Page() {
         )}
         {!inFlow && map && shownMap && selected && !selectedPlanned && (
           <Inspector
-            key={selected.id} map={shownMap} node={selected} iface={paired?.interfaceOf.get(selected.id) ?? null} onSelect={select} onClose={() => setSelectedId(null)}
+            key={selected.id} map={shownMap} node={selected} ifaces={paired?.interfacesOf.get(selected.id) ?? []} onSelect={select} onClose={() => setSelectedId(null)}
             onMapState={setState} onReanalyze={analyze}
             flow={openFlowCheck(selected)} onOpenFlow={(signature) => openType(selected.id, signature)}
             routes={routesOf(endpoints, selected.id)} onOpenEndpoint={openEndpoint}

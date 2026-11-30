@@ -13,9 +13,8 @@ import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
 import { edgeViolations, violationEdge, violationIndex } from '../lib/violations';
 
-/** `iface`: the interface shown on the same card (see lib/pairs). */
 /** `alsoIn`: the other rows a shared type is drawn in (see lib/shared), null when it is drawn once. */
-type TypeData = { node: PlanningNode; role: string; slice: string | null; iface: PlanningNode | null; alsoIn: string[] | null };
+type TypeData = { node: PlanningNode; role: string; slice: string | null; alsoIn: string[] | null };
 type BandData = { name: string; width: number; height: number; alt: boolean; planned: boolean };
 type ColumnData = { name: string; role: string; width: number };
 /** A data type drawn as a small chip: no links, still clickable. */
@@ -31,11 +30,11 @@ const AddContext = createContext<(slug: string, kind: string) => void>(() => {})
  */
 const typeDataCache = new WeakMap<TypeData['node'], TypeData>();
 function typeDataOf(
-  node: TypeData['node'], role: string, slice: string | null, iface: PlanningNode | null, alsoIn: string[] | null,
+  node: TypeData['node'], role: string, slice: string | null, alsoIn: string[] | null,
 ): TypeData {
   const hit = typeDataCache.get(node);
-  if (hit && hit.role === role && hit.slice === slice && hit.iface === iface && hit.alsoIn?.join() === alsoIn?.join()) return hit;
-  const data: TypeData = { node, role, slice, iface, alsoIn };
+  if (hit && hit.role === role && hit.slice === slice && hit.alsoIn?.join() === alsoIn?.join()) return hit;
+  const data: TypeData = { node, role, slice, alsoIn };
   typeDataCache.set(node, data);
   return data;
 }
@@ -54,13 +53,12 @@ function StatusChip({ status }: { status: PlanStatus }) {
 }
 
 const TypeNode = memo(function TypeNode({ data }: NodeProps<Node<TypeData>>) {
-  const { node, role, slice, iface, alsoIn } = data;
+  const { node, role, slice, alsoIn } = data;
   const stubs = node.methods.filter((m) => m.bodyKind === 'notImplemented').length;
   // Selection/dimming come from the wrapper's className so this stays memoized on clicks.
   const cls = ['type-node', node.typeKind === 'interface' && 'interface', node.planned && 'planned', node.missing && 'missing']
     .filter(Boolean).join(' ');
   const name = node.planned?.interfaceName ? `${node.planned.interfaceName} / ${node.name}`
-    : iface ? `${displayName(iface.name)} / ${displayName(node.name)}`
     : displayName(node.name);
   return (
     <div className={cls} style={{ ['--node-color' as string]: roleVar(role) }} title={node.planned ? name : node.id}>
@@ -227,8 +225,8 @@ interface Props {
   originOf: Map<string, string>;
   /** Real type id → the rows a shared type is drawn in. */
   rowsOf: Map<string, string[]>;
-  /** Class id → the interface shown on its card. */
-  interfaceOf: Map<string, PlanningNode>;
+  /** Class id → its hidden interfaces (see lib/pairs); used for link violations. */
+  interfacesOf: Map<string, PlanningNode[]>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onAddComponent: (slug: string, kind: string) => void;
@@ -239,7 +237,7 @@ interface Props {
   fitKey: string;
 }
 
-export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
+export function MapView({ map, originOf, rowsOf, interfacesOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
   const chipIds = useMemo(() => chipIdsOf(map.nodes, map.violations, originOf, map.edges), [map, originOf]);
   const layout = useMemo(() => layoutMap(map, chipIds), [map, chipIds]);
   // Copies of a shared type are the same type: every callback and highlight works on the real id.
@@ -272,7 +270,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
         id: p.id, type: 'type', position: { x: p.x, y: p.y },
         data: typeDataOf(
           node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other',
-          node.folded ? (sliceNames.get(node.folded.slug) ?? node.folded.slug) : null, interfaceOf.get(real) ?? null,
+          node.folded ? (sliceNames.get(node.folded.slug) ?? node.folded.slug) : null,
           rows ? rows.filter((r) => r !== node.row) : null,
         ),
         width: NODE_W, height: NODE_H, draggable: false,
@@ -292,7 +290,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       width: NODE_W, height: NODE_H, selectable: false, draggable: false, focusable: false, connectable: false,
     }));
     return [...background, ...typeNodes, ...chipNodes, ...slots];
-  }, [map, layout, interfaceOf, originOf, rowsOf]);
+  }, [map, layout, originOf, rowsOf]);
 
   const { nodes, edges } = useMemo(() => {
     const real = (id: string) => originOf.get(id) ?? id;
@@ -319,7 +317,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       const planned = e.kind === 'planned';
       const text = planned && e.payload ? e.payload : e.kind === 'dispatches' && active ? 'sends' : undefined;
       // A broken rule draws a violation edge with a "⚠" label; hovering it shows the messages.
-      const broken = violationEdge(edgeViolations(index, real, interfaceOf, e), text);
+      const broken = violationEdge(edgeViolations(index, real, interfacesOf, e), text);
       const violation = broken !== null;
       return {
         id: `${e.from}>${e.to}>${e.kind}>${i}`,
@@ -341,7 +339,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       };
     });
     return { nodes, edges };
-  }, [map, layout, baseNodes, selectedId, originOf, interfaceOf, chipIds]);
+  }, [map, layout, baseNodes, selectedId, originOf, interfacesOf, chipIds]);
 
   return (
     <AddContext.Provider value={onAddComponent}>
