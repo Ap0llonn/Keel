@@ -25,6 +25,7 @@ const ArchitectureMapSchema = z.object({
     column: ColumnSchema,
     columnReason: z.string(),
     columnOverridden: z.boolean(),
+    columnOverrideKey: z.string().optional(),
     typeKind: z.enum(['class', 'interface', 'record', 'struct', 'enum']),
     file: z.string(),
     methods: z.array(MethodFactSchema),

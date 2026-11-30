@@ -8,7 +8,7 @@ import {
 import { setColumn } from '../lib/api';
 import { displayName } from '../lib/names';
 import { activityFor, plannedOnExisting } from '../lib/planning';
-import { COLUMN_LABEL, roleVar } from '../lib/roles';
+import { COLUMN_LABEL, columnOverride, roleVar } from '../lib/roles';
 import type { PlanOp } from '../lib/usePlanning';
 import { ActivityList, ErrorText, MethodEditor, StatusSelect } from './PlanFields';
 
@@ -72,6 +72,8 @@ export function Inspector({ map, node, onSelect, onClose, onMapState, onReanalyz
       </ul>
     );
 
+  const override = columnOverride(node);
+
   return (
     <aside className="inspector" aria-label="Type details">
       <button className="close" onClick={onClose} aria-label="Close details">×</button>
@@ -93,10 +95,15 @@ export function Inspector({ map, node, onSelect, onClose, onMapState, onReanalyz
             {(['entry', 'logic', 'data'] as const).map((c) => <option key={c} value={c}>{COLUMN_LABEL[c]}</option>)}
           </select>
         </label>
-        {node.columnOverridden && (
+        {override.kind === 'id' && (
           <button type="button" className="btn small" disabled={moving} onClick={() => void move(null)}>Reset to computed</button>
         )}
       </div>
+      {override.kind === 'name' && (
+        <p className="hint">
+          Set by the name key "{override.key}" in .planner/conventions.json; edit that file to change it for every type of that name.
+        </p>
+      )}
       <ErrorText message={columnError} />
       {columnError?.includes('Re-analyze once') && (
         <button type="button" className="btn small" onClick={onReanalyze}>Re-analyze</button>

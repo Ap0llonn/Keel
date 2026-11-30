@@ -90,10 +90,29 @@ describe('placeColumns', () => {
 
   it('lets an override by id or by name win, flagged as overridden', () => {
     const byId = place(folderAppFacts(), { 'App.OrderDto': 'data' });
-    expect(byId.placements.get('App.OrderDto')).toEqual({ column: 'data', reason: 'Data: set in conventions.json', overridden: true });
+    expect(byId.placements.get('App.OrderDto')).toEqual({ column: 'data', reason: 'Data: set in conventions.json', overridden: true, overrideKey: 'App.OrderDto' });
     expect(byId.placements.get('App.OrdersController')!.overridden).toBe(false);
     const byName = place(folderAppFacts(), { CustomerDto: 'logic' });
     expect(byName.placements.get('App.CustomerDto')!.column).toBe('logic');
+  });
+
+  it('lets an id key beat a name key whatever the order, and names the key that matched', () => {
+    const facts = folderAppFacts();
+    const dto = (id: string, ns: string) => makeType({ name: 'OrderDto', id, namespace: ns, project: 'App', file: `${ns}/OrderDto.cs`, kind: 'record' });
+    const twin = { ...facts, types: [...facts.types.filter((t) => t.id !== 'App.OrderDto'), dto('App.Orders.OrderDto', 'App.Orders'), dto('App.Admin.OrderDto', 'App.Admin')] };
+    for (const columns of [
+      { OrderDto: 'data', 'App.Orders.OrderDto': 'logic' },
+      { 'App.Orders.OrderDto': 'logic', OrderDto: 'data' },
+    ] as Record<string, Column>[]) {
+      const r = place(twin, columns);
+      expect(r.placements.get('App.Orders.OrderDto')).toEqual({
+        column: 'logic', reason: 'Logic: set in conventions.json', overridden: true, overrideKey: 'App.Orders.OrderDto',
+      });
+      expect(r.placements.get('App.Admin.OrderDto')).toEqual({
+        column: 'data', reason: 'Data: set in conventions.json (OrderDto)', overridden: true, overrideKey: 'OrderDto',
+      });
+      expect(r.warnings).toEqual([]);
+    }
   });
 
   it('reports invalid and stale overrides and ignores them', () => {

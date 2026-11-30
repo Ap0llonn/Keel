@@ -12,6 +12,8 @@ export interface ColumnPlacement {
   column: Column;
   reason: string;
   overridden: boolean;
+  /** The `conventions.columns` key that set the column (a type id or a type name), when overridden. */
+  overrideKey?: string;
 }
 
 export function isColumn(v: unknown): v is Column {
@@ -45,19 +47,23 @@ export function placeColumns(
   const fixed = new Map<string, ColumnPlacement>();
   const warnings: string[] = [];
 
-  // 1. Overrides: by id first, then by name (all types of that name).
-  for (const [key, value] of Object.entries(conventions.columns ?? {})) {
+  // 1. Overrides: id keys first, then name keys (all types of that name), whatever the key order.
+  const entries = Object.entries(conventions.columns ?? {});
+  const isId = ([key]: [string, unknown]) => graph.types.has(key);
+  for (const [key, value] of [...entries.filter(isId), ...entries.filter((e) => !isId(e))]) {
     if (!isColumn(value)) {
       warnings.push(`conventions.json: columns.${key}: must be entry, logic or data`);
       continue;
     }
-    const matches = graph.types.has(key) ? [graph.types.get(key)!] : types.filter((t) => t.name === key);
+    const byId = graph.types.has(key);
+    const matches = byId ? [graph.types.get(key)!] : types.filter((t) => t.name === key);
     if (matches.length === 0) {
       warnings.push(`conventions.json: columns.${key}: no such type`);
       continue;
     }
+    const reason = `${LABEL[value]}: set in conventions.json${byId ? '' : ` (${key})`}`;
     for (const t of matches) {
-      if (!fixed.has(t.id)) fixed.set(t.id, { column: value, reason: `${LABEL[value]}: set in conventions.json`, overridden: true });
+      if (!fixed.has(t.id)) fixed.set(t.id, { column: value, reason, overridden: true, overrideKey: key });
     }
   }
 

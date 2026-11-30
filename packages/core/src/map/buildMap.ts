@@ -26,6 +26,8 @@ export interface MapNode {
   columnReason: string;
   /** True when `conventions.json` set the column. */
   columnOverridden: boolean;
+  /** The `conventions.columns` key that set the column: the type id (set from the inspector) or a type name. */
+  columnOverrideKey?: string;
   typeKind: TypeFact['kind'];
   file: string;
   methods: MethodFact[];
@@ -103,6 +105,7 @@ export function buildArchitectureMap(facts: FactsDocument, conventions: Conventi
       column: placed.column,
       columnReason: placed.reason,
       columnOverridden: placed.overridden,
+      ...(placed.overrideKey !== undefined ? { columnOverrideKey: placed.overrideKey } : {}),
       typeKind: t.kind,
       file: t.file,
       methods: t.methods,

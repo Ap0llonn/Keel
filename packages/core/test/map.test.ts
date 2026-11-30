@@ -97,7 +97,8 @@ describe('map columns', () => {
     const f = facts();
     const c = inferConventions(f, now);
     const over = buildArchitectureMap(f, { ...c, columns: { UserDto: 'data' } });
-    expect(byName(over, 'UserDto')).toMatchObject({ column: 'data', columnOverridden: true });
+    expect(byName(over, 'UserDto')).toMatchObject({ column: 'data', columnOverridden: true, columnOverrideKey: 'UserDto' });
+    expect(parseArchitectureMap(JSON.parse(JSON.stringify(over)))).toEqual(over);
     const nope = buildArchitectureMap(f, { ...c, columns: { Nope: 'data' } });
     expect(nope.diagnostics).toContain('conventions.json: columns.Nope: no such type');
   });
