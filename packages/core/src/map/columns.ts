@@ -25,10 +25,37 @@ const ROLE_COLUMN: Partial<Record<Role, Column>> = { entry: 'entry', orchestrati
 
 const at = (column: Column, why: string): ColumnPlacement => ({ column, reason: `${LABEL[column]}: ${why}`, overridden: false });
 
+const IDENT = /[A-Za-z0-9_]+/g;
+const tokenCache = new Map<string, Set<string>>();
+/** The whole identifiers in a type text (`Task<ActionResult<OrderDto>>` → Task, ActionResult, OrderDto). */
+function tokens(text: string): Set<string> {
+  let set = tokenCache.get(text);
+  if (!set) {
+    set = new Set(text.match(IDENT) ?? []);
+    if (tokenCache.size > 50_000) tokenCache.clear();
+    tokenCache.set(text, set);
+  }
+  return set;
+}
+
+/** A type name as it appears in type texts: without the generic arity suffix. */
+const bareName = (name: string) => name.replace(/`\d+$/, '');
+
 /** True when `text` names `name` as a whole identifier (`Task<ActionResult<OrderDto>>` names `OrderDto`). */
 function names(text: string, name: string): boolean {
-  const bare = name.replace(/`\d+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^A-Za-z0-9_])${bare}([^A-Za-z0-9_]|$)`).test(text);
+  const bare = bareName(name);
+  if (/^[A-Za-z0-9_]+$/.test(bare)) return tokens(text).has(bare);
+  const escaped = bare.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9_])${escaped}([^A-Za-z0-9_]|$)`).test(text);
+}
+
+/** Identifier → first value whose texts name it, in the given order (the first by name wins). */
+function firstByToken<T>(items: Iterable<[T, string[]]>): Map<string, T> {
+  const index = new Map<string, T>();
+  for (const [item, texts] of items) {
+    for (const text of texts) for (const tok of tokens(text)) if (!index.has(tok)) index.set(tok, item);
+  }
+  return index;
 }
 
 /**
@@ -100,9 +127,45 @@ export function placeColumns(
   const dataBases = types
     .filter((t) => !!t.baseType && baseTypes.some((b) => t.baseType!.includes(b)))
     .sort(byName);
-  const dbSetHolder = (t: TypeFact) => dataBases.find((d) => d.properties.some((p) => names(p.type, t.name)));
+  const holderByToken = firstByToken(dataBases.map((d): [TypeFact, string[]] => [d, d.properties.map((p) => p.type)]));
+  const simple = (t: TypeFact) => /^[A-Za-z0-9_]+$/.test(bareName(t.name));
+  const dbSetHolder = (t: TypeFact) =>
+    simple(t)
+      ? holderByToken.get(bareName(t.name))
+      : dataBases.find((d) => d.properties.some((p) => names(p.type, t.name)));
+  const holds = (u: TypeFact, t: TypeFact) => u.properties.some((p) => names(p.type, t.name));
 
-  const decide = (t: TypeFact, prev: Map<string, ColumnPlacement>): ColumnPlacement | undefined => {
+  /** Per pass: the Entry types by name, those that send messages, and identifier → first (Entry type, public method) naming it. */
+  interface Pass {
+    entries: TypeFact[];
+    /** Entry types that dispatch messages, by name. */
+    senders: TypeFact[];
+    inEntry: Map<string, { e: TypeFact; method: string }>;
+  }
+  const passOf = (prev: Map<string, ColumnPlacement>): Pass => {
+    const entries = types.filter((e) => prev.get(e.id)?.column === 'entry').sort(byName);
+    const inEntry = firstByToken(
+      entries.flatMap((e) =>
+        e.methods
+          .filter((mt) => mt.accessibility === 'public')
+          .map((mt): [{ e: TypeFact; method: string }, string[]] => [{ e, method: mt.name }, [mt.returnType, ...mt.parameters.map((p) => p.type)]]),
+      ),
+    );
+    const senders = entries.filter((e) => (graph.dispatches.get(e.id)?.size ?? 0) > 0);
+    return { entries, senders, inEntry };
+  };
+  const entryMethod = (t: TypeFact, pass: Pass): { e: TypeFact; method: string } | undefined => {
+    if (simple(t)) return pass.inEntry.get(bareName(t.name));
+    for (const e of pass.entries) {
+      const method = e.methods.find(
+        (mt) => mt.accessibility === 'public' && (names(mt.returnType, t.name) || mt.parameters.some((p) => names(p.type, t.name))),
+      );
+      if (method) return { e, method: method.name };
+    }
+    return undefined;
+  };
+
+  const decide = (t: TypeFact, prev: Map<string, ColumnPlacement>, pass: Pass): ColumnPlacement | undefined => {
     const placedUsers = [...users.get(t.id)!]
       .filter((u) => prev.has(u))
       .map((u) => graph.types.get(u)!)
@@ -124,23 +187,16 @@ export function placeColumns(
     if (deriverColumns.size === 1) return at([...deriverColumns][0]!, `base of ${derivers[0]!.name}`);
 
     if (isDataType(t)) {
-      const entries = types.filter((e) => prev.get(e.id)?.column === 'entry').sort(byName);
-      for (const e of entries) {
-        const method = e.methods.find(
-          (mt) => mt.accessibility === 'public' && (names(mt.returnType, t.name) || mt.parameters.some((p) => names(p.type, t.name))),
-        );
-        if (method) return at('entry', `in ${e.name}.${method.name}`);
-      }
-      for (const e of entries) {
-        const sends = [...(graph.dispatches.get(e.id) ?? [])].some(
-          (h) => graph.uses.get(e.id)?.has(t.id) && graph.uses.get(h)?.has(t.id),
-        );
-        if (sends) return at('entry', `sent by ${e.name}`);
+      const found = entryMethod(t, pass);
+      if (found) return at('entry', `in ${found.e.name}.${found.method}`);
+      for (const e of pass.senders) {
+        if (!graph.uses.get(e.id)?.has(t.id)) continue;
+        for (const h of graph.dispatches.get(e.id)!) if (graph.uses.get(h)?.has(t.id)) return at('entry', `sent by ${e.name}`);
       }
       const holder = dbSetHolder(t);
       if (holder) return at('data', `DbSet on ${holder.name}`);
       const column = single();
-      const containers = placedUsers.filter((u) => isDataType(u) && u.properties.some((p) => names(p.type, t.name)));
+      const containers = placedUsers.filter((u) => isDataType(u) && holds(u, t));
       if (column && containers.length === placedUsers.length && containers.length > 0) {
         return at(column, `inside ${containers[0]!.name}`);
       }
@@ -160,8 +216,9 @@ export function placeColumns(
   let current = new Map(fixed);
   for (let pass = 0; pass <= types.length; pass++) {
     const next = new Map(fixed);
+    const ctx = passOf(current);
     for (const t of open) {
-      const p = decide(t, current);
+      const p = decide(t, current, ctx);
       if (p) next.set(t.id, p);
     }
     const same =

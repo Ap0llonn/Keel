@@ -146,3 +146,49 @@ describe('mergeConventions and columns', () => {
     expect(mergeConventions(prev, fresh).columns).toBeUndefined();
   });
 });
+
+/** ~2k types: 100 controllers with 5 actions each, their DTOs and requests, nested items and a DbContext. */
+function bigFacts(): FactsDocument {
+  const facts = folderAppFacts();
+  const types: TypeFact[] = [];
+  const records: string[] = [];
+  for (let i = 0; i < 100; i++) {
+    const methods = [];
+    const references: string[] = [];
+    for (let j = 0; j < 5; j++) {
+      const k = i * 5 + j;
+      methods.push({ ...m(`A${j}`), returnType: `Task<ActionResult<D${k}Dto>>`, parameters: [{ name: 'r', type: `D${k}Request` }] });
+      references.push(`App.D${k}Dto`, `App.D${k}Request`);
+      types.push(appType(`D${k}Dto`, { kind: 'record', properties: [{ name: 'Items', type: `List<I${k}Item>` }], references: [`App.I${k}Item`] }));
+      types.push(appType(`D${k}Request`, { kind: 'record', properties: [{ name: 'Id', type: 'int' }] }));
+      types.push(appType(`I${k}Item`, { kind: 'record', properties: [{ name: 'Id', type: 'int' }] }));
+    }
+    types.push(appType(`C${i}Controller`, { attributes: ['ApiController'], methods, references }));
+    records.push(`R${i}Record`, `S${i}Record`);
+  }
+  for (const r of records) types.push(appType(r, { kind: 'record', properties: [{ name: 'Id', type: 'int' }] }));
+  types.push(appType('BigDbContext', {
+    baseType: 'Microsoft.EntityFrameworkCore.DbContext',
+    properties: records.map((r) => ({ name: r, type: `DbSet<${r}>` })),
+    references: records.map((r) => `App.${r}`),
+  }));
+  return { ...facts, types: [...facts.types, ...types] };
+}
+
+describe('placeColumns at size', () => {
+  it('places ~2k types well under a second', () => {
+    const facts = bigFacts();
+    expect(facts.types.length).toBeGreaterThan(1800);
+    const conventions = inferConventions(facts, NOW);
+    const graph = buildTypeGraph(facts, CSHARP_PROFILE);
+    const clusters = clusterTypes(facts, CSHARP_PROFILE);
+    const t0 = performance.now();
+    const r = placeColumns(facts, graph, clusters, conventions, CSHARP_PROFILE);
+    const ms = performance.now() - t0;
+    expect(r.placements.get('App.D7Dto')!.reason).toBe('Entry: in C1Controller.A2');
+    expect(r.placements.get('App.D7Request')!.reason).toBe('Entry: in C1Controller.A2');
+    expect(r.placements.get('App.I7Item')!.reason).toBe('Entry: inside D7Dto');
+    expect(r.placements.get('App.R3Record')!.reason).toBe('Data: DbSet on BigDbContext');
+    expect(ms).toBeLessThan(300);
+  });
+});
