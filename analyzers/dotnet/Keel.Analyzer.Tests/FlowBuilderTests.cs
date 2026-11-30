@@ -489,4 +489,105 @@ public class FlowBuilderTests
         Assert.Equal("…", lines[^1]);
         Assert.Equal("var xs = new[]", lines[0]);
     }
+
+    /// <summary>The single call step of <c>typeName.methodName</c>: its target and implementations.</summary>
+    private static StepFact SingleCall(InMemoryCompilation c, string typeName, string methodName, string typeId, string signature)
+    {
+        var step = Assert.Single(c.Flow(typeName, methodName)!.Steps);
+        Assert.Equal("call", step.Kind);
+        Assert.Equal(new TargetFact(typeId, signature), step.Target);
+        return step;
+    }
+
+    [Fact]
+    public void ClosedGeneric_OnlyMatchingImplementation()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public class Order { }
+            public class User { }
+            public interface IRepo<T> { T Find(T x); }
+            public class OrderRepo : IRepo<Order> { public Order Find(Order x) => x; }
+            public class UserRepo : IRepo<User> { public User Find(User x) => x; }
+            public class Use { private readonly IRepo<Order> r = null!; public void M(Order o) => r.Find(o); }
+            public class Svc<T> { private readonly IRepo<T> r = null!; public void M(T x) => r.Find(x); }
+            """);
+        Assert.Equal(
+            [new TargetFact("App.OrderRepo", "Find(Order)")],
+            SingleCall(c, "App.Use", "M", "App.IRepo`1", "Find(T)").Implementations);
+        Assert.Empty(SingleCall(c, "App.Svc`1", "M", "App.IRepo`1", "Find(T)").Implementations);
+    }
+
+    [Fact]
+    public void InheritedImplementation_DeclaringType()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public interface IRepo { void Find(int id); }
+            public class Base { public void Find(int id) { } }
+            public class Derived : Base, IRepo { }
+            public class Use { private readonly IRepo r = null!; public void M() => r.Find(1); }
+            """);
+        Assert.Equal(
+            [new TargetFact("App.Base", "Find(int)")],
+            SingleCall(c, "App.Use", "M", "App.IRepo", "Find(int)").Implementations);
+    }
+
+    [Fact]
+    public void VirtualCall_ListsOverrides()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public abstract class Shape { public abstract double Area(); }
+            public class Square : Shape { public override double Area() => 2; }
+            public class Circle : Shape { public override double Area() => 1; }
+            public class Use { public double M(Shape s) => s.Area(); }
+            """);
+        Assert.Equal(
+            [new TargetFact("App.Circle", "Area()"), new TargetFact("App.Square", "Area()")],
+            SingleCall(c, "App.Use", "M", "App.Shape", "Area()").Implementations);
+    }
+
+    [Fact]
+    public void ExplicitInterfaceImplementation_Resolved()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public interface IRepo { void Find(int id); }
+            public class Repo : IRepo { void IRepo.Find(int id) { } }
+            public class Use { private readonly IRepo r = null!; public void M() => r.Find(1); }
+            """);
+        Assert.Equal(
+            [new TargetFact("App.Repo", "App.IRepo.Find(int)")],
+            SingleCall(c, "App.Use", "M", "App.IRepo", "Find(int)").Implementations);
+    }
+
+    [Fact]
+    public void Constructor_FlowOnlyWhenDoingWork()
+    {
+        var c = new InMemoryCompilation("""
+            namespace App;
+            public interface IRepo { void Warm(); }
+            public class Assigns { private readonly IRepo _r; public Assigns(IRepo r) => _r = r; }
+            public class AssignsThis { private IRepo R { get; } public AssignsThis(IRepo r) { this.R = r; } }
+            public class Works
+            {
+                private readonly IRepo _r;
+                public Works() { _r = null!; }
+                public Works(IRepo r) { _r = r; r.Warm(); }
+            }
+            public record Rec(IRepo R) { public Rec(IRepo r, int n) : this(r) { R.Warm(); } }
+            """);
+        Assert.Null(c.ConstructorFlow("App.Assigns"));
+        Assert.Null(c.ConstructorFlow("App.AssignsThis"));
+        Assert.Null(c.ConstructorFlow("App.Rec"));
+
+        var ctor = c.Type("App.Works").InstanceConstructors.Single(m => m.Parameters.Length == 1);
+        Assert.Equal(".ctor(IRepo)", Symbols.Signature(ctor));
+        var flow = c.ConstructorFlow("App.Works")!;
+        Assert.Equal(2, flow.Steps.Count);
+        AssertCode(flow.Steps[0]);
+        AssertCall(flow.Steps[1], "App.IRepo", "Warm()", awaited: false);
+        Assert.Equal("r.Warm();", flow.Spans[flow.Steps[1].Span].Text);
+    }
 }

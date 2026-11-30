@@ -20,23 +20,68 @@ public static partial class FlowBuilder
     private static partial Regex Whitespace();
 
     /// <summary>The method's flow, or null when it has no body (abstract, extern, interface, partial definition).</summary>
-    public static FlowFact? Build(IMethodSymbol m, Compilation c, string repoRoot, ISet<string> solutionIds)
+    /// <summary>
+    /// The method's flow, or null when it has no body (abstract, extern, interface, partial definition).
+    /// <paramref name="implementations"/> (from <see cref="Implementations.Collect"/>) fills the implementations of
+    /// interface and virtual/abstract calls; without it they stay empty.
+    /// </summary>
+    public static FlowFact? Build(IMethodSymbol m, Compilation c, string repoRoot, ISet<string> solutionIds,
+        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>>? implementations = null) =>
+        Declaration(m) is { } decl ? Walk(decl, c, repoRoot, solutionIds, implementations) : null;
+
+    /// <summary>
+    /// The flow of the type's primary public constructor (the one <c>constructorDependencies</c> lists), or null when
+    /// it only assigns fields/properties from parameters, when there is none, and for records.
+    /// </summary>
+    public static FlowFact? ConstructorFlow(INamedTypeSymbol t, Compilation c, string repoRoot, ISet<string> solutionIds,
+        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>>? implementations = null)
     {
-        var method = m.PartialImplementationPart ?? m;
-        var decl = method.DeclaringSyntaxReferences
+        if (t.IsRecord || PrimaryConstructor(t) is not { } ctor || Declaration(ctor) is not { } decl) return null;
+        var statements = decl.Body is { } body ? body.Statements.Cast<SyntaxNode>() : [decl.ExpressionBody!.Expression];
+        if (statements.All(s => IsParameterAssignment(s, c.GetSemanticModel(decl.SyntaxTree)))) return null;
+        return Walk(decl, c, repoRoot, solutionIds, implementations);
+    }
+
+    /// <summary>The public, explicitly declared instance constructor with the most parameters.</summary>
+    internal static IMethodSymbol? PrimaryConstructor(INamedTypeSymbol t) =>
+        t.InstanceConstructors
+            .Where(c => c.DeclaredAccessibility == Accessibility.Public && !c.IsImplicitlyDeclared)
+            .OrderByDescending(c => c.Parameters.Length)
+            .FirstOrDefault();
+
+    private static BaseMethodDeclarationSyntax? Declaration(IMethodSymbol m) =>
+        (m.PartialImplementationPart ?? m).DeclaringSyntaxReferences
             .Select(r => r.GetSyntax())
             .OfType<BaseMethodDeclarationSyntax>()
             .FirstOrDefault(d => d.Body is not null || d.ExpressionBody is not null);
-        if (decl is null) return null;
 
-        var walker = new Walker(c.GetSemanticModel(decl.SyntaxTree), Symbols.RelativePath(decl.SyntaxTree.FilePath, repoRoot), solutionIds);
+    private static FlowFact Walk(BaseMethodDeclarationSyntax decl, Compilation c, string repoRoot, ISet<string> solutionIds,
+        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>>? implementations)
+    {
+        var walker = new Walker(
+            c.GetSemanticModel(decl.SyntaxTree), Symbols.RelativePath(decl.SyntaxTree.FilePath, repoRoot), solutionIds,
+            implementations ?? new Dictionary<string, IReadOnlyList<TargetFact>>());
         // An expression body is one pseudo-statement.
         walker.Add((SyntaxNode?)decl.Body ?? decl.ExpressionBody!);
         walker.FlushCode();
         return new FlowFact(walker.Spans, walker.Steps);
     }
 
-    private sealed class Walker(SemanticModel model, string file, ISet<string> solutionIds)
+    /// <summary><c>x = param;</c> or <c>this.x = param;</c> where x is a field or property of the type.</summary>
+    private static bool IsParameterAssignment(SyntaxNode node, SemanticModel model)
+    {
+        if (node is ExpressionStatementSyntax statement) node = statement.Expression;
+        return node is AssignmentExpressionSyntax assignment
+               && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+               && assignment.Left is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }
+               && model.GetSymbolInfo(assignment.Left).Symbol is IFieldSymbol or IPropertySymbol
+               && assignment.Right is IdentifierNameSyntax
+               && model.GetSymbolInfo(assignment.Right).Symbol is IParameterSymbol;
+    }
+
+    private sealed class Walker(
+        SemanticModel model, string file, ISet<string> solutionIds,
+        IReadOnlyDictionary<string, IReadOnlyList<TargetFact>> implementations)
     {
         public List<SpanFact> Spans { get; } = [];
         public List<StepFact> Steps { get; } = [];
@@ -196,7 +241,8 @@ public static partial class FlowBuilder
                 Steps.Add(new StepFact(
                     Kind: "call",
                     Target: new TargetFact(Symbols.Id(call.Target.ContainingType), Symbols.Signature(call.Target)),
-                    Implementations: [],
+                    Implementations: Implementations.IsDispatched(call.Target)
+                        && implementations.TryGetValue(Implementations.Key(call.Bound), out var impls) ? impls : [],
                     Awaited: call.Awaited,
                     Span: span,
                     Context: call.Context,
@@ -206,7 +252,8 @@ public static partial class FlowBuilder
         private StepFact Code(int span, bool notImplemented) =>
             new("code", null, [], false, span, [.. _context], notImplemented);
 
-        private sealed record Call(IMethodSymbol Target, bool Awaited, IReadOnlyList<TagFact> Context);
+        /// <summary><paramref name="Target"/> is the original definition; <paramref name="Bound"/> keeps closed generic types.</summary>
+        private sealed record Call(IMethodSymbol Target, IMethodSymbol Bound, bool Awaited, IReadOnlyList<TagFact> Context);
 
         /// <summary>
         /// Post-order walk: receiver and arguments are evaluated before the invocation itself. <paramref name="tags"/>
@@ -222,14 +269,14 @@ public static partial class FlowBuilder
                 if (tag is not null) tags.RemoveAt(tags.Count - 1);
             }
 
-            if (node is InvocationExpressionSyntax invocation && SolutionTarget(invocation) is { } target)
-                calls.Add(new Call(target, IsAwaited(invocation), [.. tags]));
-            else if (node is ArgumentSyntax argument && MethodGroup(argument) is var (group, receiver))
-                calls.Add(new Call(group, false, [.. tags, Tag("lambda", "passed to " + receiver)]));
+            if (node is InvocationExpressionSyntax invocation && SolutionTarget(invocation) is var (target, bound))
+                calls.Add(new Call(target, bound, IsAwaited(invocation), [.. tags]));
+            else if (node is ArgumentSyntax argument && MethodGroup(argument) is var (group, groupBound, receiver))
+                calls.Add(new Call(group, groupBound, false, [.. tags, Tag("lambda", "passed to " + receiver)]));
         }
 
         /// <summary>A solution method passed as a method group (<c>orders.Select(ToDto)</c>) and the callee's name.</summary>
-        private (IMethodSymbol, string)? MethodGroup(ArgumentSyntax argument)
+        private (IMethodSymbol Target, IMethodSymbol Bound, string Callee)? MethodGroup(ArgumentSyntax argument)
         {
             if (argument.Expression is not (SimpleNameSyntax or MemberAccessExpressionSyntax)) return null;
             var callee = argument.Parent?.Parent switch
@@ -247,7 +294,7 @@ public static partial class FlowBuilder
             };
             if (callee is null || model.GetSymbolInfo(argument.Expression).Symbol is not IMethodSymbol bound) return null;
             var target = bound.ReducedFrom ?? bound.OriginalDefinition;
-            return IsSolutionMethod(target) ? (target, callee) : null;
+            return IsSolutionMethod(target) ? (target, bound, callee) : null;
         }
 
         private bool IsSolutionMethod(IMethodSymbol target) =>
@@ -305,11 +352,11 @@ public static partial class FlowBuilder
             return new TagFact(kind, label);
         }
 
-        private IMethodSymbol? SolutionTarget(InvocationExpressionSyntax invocation)
+        private (IMethodSymbol Target, IMethodSymbol Bound)? SolutionTarget(InvocationExpressionSyntax invocation)
         {
             if (model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol bound) return null;
             var target = bound.ReducedFrom ?? bound.OriginalDefinition;
-            return IsSolutionMethod(target) ? target : null;
+            return IsSolutionMethod(target) ? (target, bound) : null;
         }
 
         private static bool IsAwaited(ExpressionSyntax expression)

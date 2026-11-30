@@ -35,5 +35,11 @@ public sealed class InMemoryCompilation
         Type(typeName).GetMembers(methodName).OfType<IMethodSymbol>().Single();
 
     public FlowFact? Flow(string typeName, string methodName) =>
-        FlowBuilder.Build(Method(typeName, methodName), Compilation, RepoRoot, SolutionIds);
+        FlowBuilder.Build(Method(typeName, methodName), Compilation, RepoRoot, SolutionIds, Implementations);
+
+    public FlowFact? ConstructorFlow(string typeName) =>
+        FlowBuilder.ConstructorFlow(Type(typeName), Compilation, RepoRoot, SolutionIds, Implementations);
+
+    private IReadOnlyDictionary<string, IReadOnlyList<TargetFact>> Implementations =>
+        Keel.Analyzer.Implementations.Collect([Compilation], SolutionIds);
 }
