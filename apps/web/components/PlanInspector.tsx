@@ -26,9 +26,11 @@ interface Props {
   onRenamed: (newSlug: string) => void;
   onDelete: () => Promise<void>;
   onClose: () => void;
+  /** The real type the selected component points at, when any: whether and how its method flows open. */
+  flow?: { check: { ok: true } | { ok: false; reason: string }; open: () => void } | null;
 }
 
-export function PlanInspector({ plan, slug, component, column, map, conventions, run, onSelect, onRenamed, onDelete, onClose }: Props) {
+export function PlanInspector({ plan, slug, component, column, map, conventions, run, onSelect, onRenamed, onDelete, onClose, flow }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [target, setTarget] = useState('');
@@ -59,6 +61,12 @@ export function PlanInspector({ plan, slug, component, column, map, conventions,
         <span>· {plan.slice}</span>
       </div>
       {component && column && <p className="column-line">Column: {COLUMN_LABEL[column.column]} — {column.reason}</p>}
+      {component && flow && (
+        <button
+          type="button" className="btn small open-flow" disabled={!flow.check.ok} title={flow.check.ok ? undefined : flow.check.reason}
+          onClick={flow.open}
+        >Open flow</button>
+      )}
       <ErrorText message={error} />
 
       {component && (

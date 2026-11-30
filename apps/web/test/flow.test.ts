@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchitectureMap, MapNode, Step, Tag, TypeFlows } from '@keel/core';
-import { callView, canOpenFlow, drillReducer, flowLayout, previewLine, resolveCall, spanLines, trailLabel, type DrillFrame } from '../lib/flow';
+import {
+  callView, canOpenFlow, drillReducer, flowLayout, needsFetch, previewLine, resolveCall, spanLines, storeFlow, trailLabel,
+  type DrillFrame, type FlowCache,
+} from '../lib/flow';
 import { LANE_W } from '../lib/layout';
 
 const A: DrillFrame = { typeId: 'A' };
@@ -63,6 +66,13 @@ describe('resolveCall', () => {
   it('interface remapped via classOf', () =>
     expect(resolveCall(call('ISvc', 'Do()'), map, new Map([['ISvc', 'Svc']])))
       .toEqual({ kind: 'open', frame: { typeId: 'Svc', signature: 'Do()' } }));
+  it('3 implementations, only 1 on the map: choose with that one option', () =>
+    expect(resolveCall(call('Abs', 'Do()', [{ typeId: 'Impl1', signature: 'Do()' }, { typeId: 'Gone1', signature: 'Do()' }, { typeId: 'Gone2', signature: 'Do()' }]), map, none))
+      .toEqual({ kind: 'choose', options: [{ typeId: 'Impl1', signature: 'Do()' }] }));
+  it('several implementations, none openable: none even when the target is', () =>
+    expect(resolveCall(call('Svc', 'Do()', [{ typeId: 'ImplNo', signature: 'Do()' }, { typeId: 'Gone', signature: 'Do()' }]), map, none)).toEqual({ kind: 'none' }));
+  it('1 implementation not openable, target openable: none', () =>
+    expect(resolveCall(call('Svc', 'Do()', [{ typeId: 'ImplNo', signature: 'Do()' }]), map, none)).toEqual({ kind: 'none' }));
   it('no openable implementation', () =>
     expect(resolveCall(call('Abs', 'Do()', [{ typeId: 'ImplNo', signature: 'Do()' }]), map, none)).toEqual({ kind: 'none' }));
 });
@@ -153,6 +163,12 @@ describe('callView', () => {
     expect(callView(s, resolveCall(s, map, classOf), map, classOf))
       .toEqual({ label: 'IMany.Run', via: null, implementations: 2, column: 'logic' });
   });
+  it('several implementations with one openable still show the count', () => {
+    const s = call('Ns.IMany', 'Run()', [{ typeId: 'Ns.Svc', signature: 'Do()' }, { typeId: 'B', signature: 'Run()' }, { typeId: 'C', signature: 'Run()' }]);
+    const res = resolveCall(s, map, classOf);
+    expect(res.kind).toBe('choose');
+    expect(callView(s, res, map, classOf)).toEqual({ label: 'IMany.Run', via: null, implementations: 3, column: 'logic' });
+  });
   it('paired interface not opened takes the class column', () => {
     const s = call('Ns.IRepo', 'Gone()');
     expect(callView(s, { kind: 'none' }, map, classOf).column).toBe('data');
@@ -161,4 +177,18 @@ describe('callView', () => {
     const s = call('Other.Thing', 'Go(string)');
     expect(callView(s, { kind: 'none' }, map, classOf)).toEqual({ label: 'Thing.Go', via: null, implementations: 0, column: null });
   });
+});
+
+describe('flow cache', () => {
+  const data: TypeFlows = { typeId: 'T', constructorFlow: null, methods: [] };
+  const cache: FlowCache = { T: { gen: 'g1', data } };
+  it('fetches a type never fetched', () => expect(needsFetch(cache, 'U', 'g1')).toBe(true));
+  it('does not refetch within the same analysis', () => expect(needsFetch(cache, 'T', 'g1')).toBe(false));
+  it('refetches after a new analysis', () => expect(needsFetch(cache, 'T', 'g2')).toBe(true));
+  it('stores a result of the current analysis, keeping the others', () => {
+    const next = storeFlow(cache, 'U', { gen: 'g1', data: { error: 'x' } }, 'g1');
+    expect(next).toEqual({ T: cache.T, U: { gen: 'g1', data: { error: 'x' } } });
+  });
+  it('ignores a result fetched for an older analysis', () =>
+    expect(storeFlow(cache, 'T', { gen: 'g0', data: { error: 'stale' } }, 'g1')).toBe(cache));
 });

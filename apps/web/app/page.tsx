@@ -14,7 +14,7 @@ import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
 import { StepInspector } from '../components/StepInspector';
 import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
-import { canOpenFlow, drillReducer, trailLabel, type DrillFrame } from '../lib/flow';
+import { canOpenFlow, drillReducer, needsFetch, storeFlow, trailLabel, type DrillFrame, type FlowCache } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
 import { connectTarget, inspectedPlanComponent, saveIndicator } from '../lib/planning';
 import { planningBlockedReason } from '../lib/profile';
@@ -83,23 +83,24 @@ export default function Page() {
 
   // Method-flow drill-in: a non-empty stack replaces the map canvas; the map selection is kept underneath.
   const [drill, dispatch] = useReducer(drillReducer, []);
-  const [flows, setFlows] = useState<Record<string, TypeFlows | { error: string }>>({});
+  const [flows, setFlows] = useState<FlowCache>({});
   const [step, setStep] = useState<SelectedStep | null>(null);
   const frame = drill.length > 0 ? drill[drill.length - 1]! : null;
-  const frameFlows = frame ? flows[frame.typeId] : undefined;
-
-  // A new analysis rewrites the facts: drop cached flows so the open type is fetched again.
-  useEffect(() => { setFlows({}); }, [map]);
+  // Cached flows stay shown while a newer analysis's copy is fetched (map polls hand a fresh object every second,
+  // but generatedAt only changes once an analysis completes).
+  const frameFlows = frame ? flows[frame.typeId]?.data : undefined;
+  const gen = map?.generatedAt ?? '';
+  const genRef = useRef(gen);
+  genRef.current = gen;
+  const stale = frame !== null && needsFetch(flows, frame.typeId, gen);
   useEffect(() => {
-    if (!frame || frameFlows) return;
+    if (!frame || !stale) return;
     const typeId = frame.typeId;
-    let cancelled = false;
-    fetchFlow(typeId).then(
-      (f) => { if (!cancelled) setFlows((c) => ({ ...c, [typeId]: f })); },
-      (e: unknown) => { if (!cancelled) setFlows((c) => ({ ...c, [typeId]: { error: e instanceof Error ? e.message : String(e) } })); },
-    );
-    return () => { cancelled = true; };
-  }, [frame, frameFlows]);
+    const fetchedGen = gen;
+    const land = (data: TypeFlows | { error: string }) =>
+      setFlows((c) => storeFlow(c, typeId, { gen: fetchedGen, data }, genRef.current));
+    fetchFlow(typeId).then(land, (e: unknown) => land({ error: e instanceof Error ? e.message : String(e) }));
+  }, [frame, stale, gen]);
   useEffect(() => { setStep(null); }, [drill]);
   useEffect(() => {
     if (drill.length === 0) return;
@@ -107,6 +108,7 @@ export default function Page() {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t?.closest('input, textarea, select, dialog')) return;
+      if (document.querySelector('[role="dialog"]')) return;
       dispatch({ type: 'back' });
     };
     window.addEventListener('keydown', onKey);
@@ -309,6 +311,7 @@ export default function Page() {
             conventions={planning.conventions} run={planning.run} onSelect={select}
             onRenamed={(next) => renamed(selectedPlanned.slug, next)}
             onDelete={() => deletePlan(selectedPlanned.slug)} onClose={() => setSelectedId(null)}
+            flow={selected && selected.planned === null ? { check: openFlowCheck(selected), open: () => openType(selected.id) } : null}
           />
         )}
         {!frame && map && !selected && planPanel && planSlug && planEntry && (

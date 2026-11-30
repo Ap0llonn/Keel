@@ -37,11 +37,14 @@ export function resolveCall(
     const node = map.nodes.find((n) => n.id === typeId);
     return node?.methods.some((m) => m.signature === t.signature && m.hasFlow) ? { typeId, signature: t.signature } : null;
   };
-  const impls = step.implementations.map(openable).filter((f): f is DrillFrame => f !== null);
-  if (impls.length === 1) return { kind: 'open', frame: impls[0] };
-  if (impls.length > 1) return { kind: 'choose', options: impls };
-  const direct = openable(step.target);
-  return direct ? { kind: 'open', frame: direct } : { kind: 'none' };
+  // Decided on the implementation count, not on how many are openable: better not drillable than wrong.
+  const { implementations } = step;
+  if (implementations.length > 1) {
+    const options = implementations.map(openable).filter((f): f is DrillFrame => f !== null);
+    return options.length > 0 ? { kind: 'choose', options } : { kind: 'none' };
+  }
+  const only = implementations.length === 1 ? openable(implementations[0]!) : openable(step.target);
+  return only ? { kind: 'open', frame: only } : { kind: 'none' };
 }
 
 export type CallResolution = ReturnType<typeof resolveCall>;
@@ -83,9 +86,22 @@ export function callView(
   return {
     label: `${displayName(typeId)}.${method}`,
     via: opened && opened.typeId !== target.typeId ? displayName(target.typeId) : null,
-    implementations: !opened && step.implementations.length > 1 ? step.implementations.length : 0,
+    implementations: step.implementations.length > 1 ? step.implementations.length : 0,
     column: onMap?.column ?? null,
   };
+}
+
+/** Flows fetched per type id, tagged with the analysis (map `generatedAt`) they were read under. */
+export type FlowCache = Record<string, { gen: string; data: TypeFlows | { error: string } }>;
+
+/** A type's flows are fetched once per analysis. */
+export function needsFetch(cache: FlowCache, typeId: string, gen: string): boolean {
+  return cache[typeId]?.gen !== gen;
+}
+
+/** Stores a fetched result unless it was read under an older analysis than `currentGen`. */
+export function storeFlow(cache: FlowCache, typeId: string, entry: FlowCache[string], currentGen: string): FlowCache {
+  return entry.gen === currentGen ? { ...cache, [typeId]: entry } : cache;
 }
 
 export interface FlowNode {

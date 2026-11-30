@@ -291,6 +291,8 @@ export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent
         isValidConnection={(c) => c.source !== c.target}
         nodesDraggable={false}
         nodesConnectable
+        // d3-zoom's dblclick handler stops propagation at the pane, so React's onNodeDoubleClick never fired.
+        zoomOnDoubleClick={false}
         connectOnClick={false}
         fitView
         fitViewOptions={{ padding: 0.08 }}
