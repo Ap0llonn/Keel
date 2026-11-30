@@ -82,7 +82,7 @@ describe('keel MCP server', () => {
     client = await connect((await makeRepo()).root);
     const r = await call(client, 'get_brief', { slug: 'order' });
     expect(r.isError).toBe(false);
-    expect(r.text).toMatch(/^## (Warnings|Goal)\n/);
+    expect(r.text).toMatch(/^## Architecture\n/);
     expect(r.text).toContain('## Goal');
     const p = await client.getPrompt({ name: 'implement_plan', arguments: { slug: 'order' } });
     expect(p.messages).toEqual([{ role: 'user', content: { type: 'text', text: r.text } }]);

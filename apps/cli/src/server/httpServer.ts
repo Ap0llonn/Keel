@@ -6,6 +6,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { AnalysisController } from './analysisController.js';
 import { ConventionsFileError, readConventions } from '@keel/adapters';
 import { handleColumnRoute } from './columnRoutes.js';
+import { handleStyleRoute } from './styleRoute.js';
 import { cachedFacts } from './factsCache.js';
 import { handleFlowRoute } from './flowRoute.js';
 import { handlePlanRoute } from './planRoutes.js';
@@ -96,6 +97,13 @@ export function createAppServer(o: { controller: AnalysisController; staticDir: 
     }
     if (url === '/api/columns') {
       handleColumnRoute(req, res, { repoRoot: o.repoRoot, facts, controller: o.controller, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
+        if (!res.headersSent) json(res, 500, { error: 'Internal error' });
+        else res.destroy();
+      });
+      return;
+    }
+    if (url === '/api/style') {
+      handleStyleRoute(req, res, { repoRoot: o.repoRoot, facts, controller: o.controller, json, appHeaderOk: req.headers[APP_HEADER] === '1' }).catch(() => {
         if (!res.headersSent) json(res, 500, { error: 'Internal error' });
         else res.destroy();
       });
