@@ -41,7 +41,7 @@ public class RealWorldRepoTests
             """);
         var facts = await FactsBuilder.BuildAsync(Path.Combine(root, "CleanApi.slnx"), root);
         Assert.Equal(4, facts.Projects.Count);
-        Assert.Equal(6, facts.Registrations.Count);
+        Assert.Equal(15, facts.Registrations.Count);
         Assert.Equal("CleanApi.slnx", facts.SolutionPath);
     }
 

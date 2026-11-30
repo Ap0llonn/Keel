@@ -14,4 +14,10 @@ public class OrderRepository : Repository<Order>, IOrderRepository
         Items.Add(entity);
         return Task.FromResult(entity);
     }
+
+    public Task UpdateAsync(Order entity)
+    {
+        Replace(x => x.Id == entity.Id, entity, $"Order {entity.Id}");
+        return Task.CompletedTask;
+    }
 }

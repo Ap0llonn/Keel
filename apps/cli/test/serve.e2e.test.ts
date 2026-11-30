@@ -59,7 +59,7 @@ describe('serve', () => {
       const s = await waitReady(first.url);
       expect(s.status).toBe('ready');
       if (s.status !== 'ready') return;
-      expect(s.map.lanes.map((l) => l.kind)).toEqual(['Controller', 'Supervisor', 'Repository', 'Dto', 'Model']);
+      expect(s.map.lanes.map((l) => l.kind)).toEqual(['Controller', 'Supervisor', 'Service', 'Repository', 'Rule', 'Dto', 'Model']);
       expect(s.map.nodes.map((n) => n.id)).toContain('CleanApi.Application.Supervisors.UserSupervisor');
       expect(await (await fetch(first.url)).text()).toBe('<html>ui</html>');
     } finally {

@@ -20,4 +20,15 @@ public class OrdersController : ControllerBase
 
     [HttpPost]
     public async Task<IActionResult> Create(OrderDto dto) => Ok(await _supervisor.CreateAsync(dto));
+
+    [HttpPost("place")]
+    public async Task<IActionResult> Place(PlaceOrderDto request) => Ok(await _supervisor.PlaceAsync(request));
+
+    [HttpPost("{id}/cancel")]
+    public async Task<IActionResult> Cancel(int id, string reason) =>
+        await _supervisor.CancelAsync(id, reason) ? NoContent() : NotFound();
+
+    [HttpPost("{id}/ship")]
+    public async Task<IActionResult> Ship(int id) =>
+        await _supervisor.ShipAsync(id) is { } receipt ? Ok(receipt) : NotFound();
 }

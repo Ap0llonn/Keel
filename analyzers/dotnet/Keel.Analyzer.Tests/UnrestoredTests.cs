@@ -26,7 +26,7 @@ public class UnrestoredTests
     public async Task Registrations_FoundWithoutRestore()
     {
         var facts = await AnalyzeUnrestoredCopy();
-        Assert.Equal(6, facts.Registrations.Count);
+        Assert.Equal(15, facts.Registrations.Count);
         Assert.Contains(facts.Registrations, r =>
             r.Service == "CleanApi.Application.Supervisors.IUserSupervisor" && r.Lifetime == "Scoped");
     }

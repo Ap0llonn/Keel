@@ -17,4 +17,8 @@ public class ProductsController : ControllerBase
 
     [HttpPost]
     public async Task<IActionResult> Create(ProductDto dto) => Ok(await _supervisor.CreateAsync(dto));
+
+    [HttpPost("{id}/restock")]
+    public async Task<IActionResult> Restock(int id, int quantity) =>
+        await _supervisor.RestockAsync(id, quantity) is { } product ? Ok(product) : NotFound();
 }

@@ -15,7 +15,7 @@ describe('runDotnetAnalyzer', () => {
   it.skipIf(!hasDotnet)('analyzes the CleanApi fixture', async () => {
     const facts = await runDotnetAnalyzer({ solutionPath: `${fixture}CleanApi.sln`, repoRoot: fixture });
     expect(facts.types.length).toBeGreaterThan(0);
-    expect(facts.registrations).toHaveLength(6);
+    expect(facts.registrations).toHaveLength(15);
     expect(facts.solutionPath).toBe('CleanApi.sln');
   }, 120_000);
 });

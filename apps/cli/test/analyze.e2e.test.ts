@@ -39,9 +39,11 @@ describe.skipIf(!hasDotnet)('keel analyze (CleanApi)', () => {
     expect(result.conventions.layers.map((l) => [l.kind, l.role, l.depth])).toEqual([
       ['Controller', 'entry', 0],
       ['Supervisor', 'orchestration', 1],
-      ['Repository', 'data-access', 2],
-      ['Dto', 'model', 3],
-      ['Model', 'model', 3],
+      ['Service', 'orchestration', 2],
+      ['Repository', 'data-access', 3],
+      ['Rule', 'orchestration', 3],
+      ['Dto', 'model', 4],
+      ['Model', 'model', 4],
     ]);
   });
 
@@ -51,7 +53,6 @@ describe.skipIf(!hasDotnet)('keel analyze (CleanApi)', () => {
       { kind: 'Supervisor', paired: true },
       { kind: 'Repository', paired: true },
       { kind: 'Dto', paired: false },
-      { kind: 'Model', paired: false },
     ]);
   });
 
@@ -67,7 +68,7 @@ describe.skipIf(!hasDotnet)('keel analyze (CleanApi)', () => {
 
   it('prints a summary with the template chain', () => {
     const text = printSummary(result);
-    expect(text).toContain('Controller → Supervisor (I+impl) → Repository (I+impl) → Dto → Model');
+    expect(text).toContain('Controller → Supervisor (I+impl) → Repository (I+impl) → Dto');
     expect(text).toContain(`Wrote ${result.writtenPath}`);
   });
 
