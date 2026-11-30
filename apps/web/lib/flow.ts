@@ -1,5 +1,6 @@
-import type { ArchitectureMap, MapNode, Step, TypeFlows } from '@keel/core';
+import type { Column, MapNode, Span, Step, TypeFlows } from '@keel/core';
 import { GAP, LANE_W, NODE_H } from './layout';
+import { displayName } from './names';
 
 export type DrillFrame = { typeId: string; signature?: string };
 export type DrillAction =
@@ -27,7 +28,7 @@ export function canOpenFlow(node: MapNode, isPlanned: boolean, isInterface: bool
 
 export function resolveCall(
   step: Step,
-  map: ArchitectureMap,
+  map: { nodes: MapNode[] },
   classOf: Map<string, string>,
 ): { kind: 'open'; frame: DrillFrame } | { kind: 'choose'; options: DrillFrame[] } | { kind: 'none' } {
   const openable = (t: { typeId: string; signature: string } | null): DrillFrame | null => {
@@ -41,6 +42,50 @@ export function resolveCall(
   if (impls.length > 1) return { kind: 'choose', options: impls };
   const direct = openable(step.target);
   return direct ? { kind: 'open', frame: direct } : { kind: 'none' };
+}
+
+export type CallResolution = ReturnType<typeof resolveCall>;
+
+/** First non-empty line of a span's text, trimmed (a code node's one-line preview). */
+export function previewLine(text: string): string {
+  return text.split('\n').map((l) => l.trim()).find((l) => l.length > 0) ?? '';
+}
+
+/** Trail entry: `Type` or `Type.signature`. */
+export function trailLabel(frame: DrillFrame): string {
+  return frame.signature ? `${displayName(frame.typeId)}.${frame.signature}` : displayName(frame.typeId);
+}
+
+const SPAN_CAP = 200;
+
+/** A span's lines with their source line numbers; the "…" marker past the cap has none. */
+export function spanLines(span: Span): { n: number | null; text: string }[] {
+  return span.text.split('\n').map((text, i) => ({ n: i === SPAN_CAP && text === '…' ? null : span.startLine + i, text }));
+}
+
+/**
+ * How a call node reads: `Type.Method` of the implementation it opens (with the interface it is called through),
+ * or of the target; the implementation count when there are several; the map column of the type it lands on
+ * (null when that type is not on the map).
+ */
+export function callView(
+  step: Step,
+  resolution: CallResolution,
+  map: { nodes: MapNode[] },
+  classOf: Map<string, string>,
+): { label: string; via: string | null; implementations: number; column: Column | null } {
+  const target = step.target!;
+  const opened = resolution.kind === 'open' ? resolution.frame : null;
+  const typeId = opened?.typeId ?? target.typeId;
+  const signature = opened?.signature ?? target.signature;
+  const method = signature.split('(')[0];
+  const onMap = map.nodes.find((n) => n.id === (classOf.get(typeId) ?? typeId));
+  return {
+    label: `${displayName(typeId)}.${method}`,
+    via: opened && opened.typeId !== target.typeId ? displayName(target.typeId) : null,
+    implementations: !opened && step.implementations.length > 1 ? step.implementations.length : 0,
+    column: onMap?.column ?? null,
+  };
 }
 
 export interface FlowNode {

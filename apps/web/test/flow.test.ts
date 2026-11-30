@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchitectureMap, MapNode, Step, Tag, TypeFlows } from '@keel/core';
-import { canOpenFlow, drillReducer, flowLayout, resolveCall, type DrillFrame } from '../lib/flow';
+import { callView, canOpenFlow, drillReducer, flowLayout, previewLine, resolveCall, spanLines, trailLabel, type DrillFrame } from '../lib/flow';
 import { LANE_W } from '../lib/layout';
 
 const A: DrillFrame = { typeId: 'A' };
@@ -106,5 +106,59 @@ describe('flowLayout', () => {
     const { nodes } = flowLayout(flows, 'C()');
     expect(nodes.filter((n) => n.focused).every((n) => n.column === 'C()')).toBe(true);
     expect(nodes.some((n) => n.focused)).toBe(true);
+  });
+});
+
+describe('previewLine', () => {
+  it('first non-empty line, trimmed', () => expect(previewLine('\n   \n    var x = 1;  \n y();')).toBe('var x = 1;'));
+  it('empty text', () => expect(previewLine('  \n')).toBe(''));
+});
+
+describe('trailLabel', () => {
+  it('type only', () => expect(trailLabel({ typeId: 'Ns.OrderSupervisor' })).toBe('OrderSupervisor'));
+  it('type and signature', () => expect(trailLabel({ typeId: 'Ns.Repo`1', signature: 'FindAsync(int)' })).toBe('Repo<T>.FindAsync(int)'));
+});
+
+describe('spanLines', () => {
+  it('numbers lines from startLine', () =>
+    expect(spanLines({ file: 'f.cs', startLine: 10, endLine: 11, text: 'a\nb' })).toEqual([{ n: 10, text: 'a' }, { n: 11, text: 'b' }]));
+  it('the cap marker past 200 lines has no number', () => {
+    const text = [...Array.from({ length: 200 }, (_, i) => `l${i}`), '…'].join('\n');
+    const lines = spanLines({ file: 'f.cs', startLine: 1, endLine: 300, text });
+    expect(lines).toHaveLength(201);
+    expect(lines[199]).toEqual({ n: 200, text: 'l199' });
+    expect(lines[200]).toEqual({ n: null, text: '…' });
+  });
+});
+
+describe('callView', () => {
+  const map = mapOf([
+    node({ id: 'Ns.Repo', column: 'data', methods: [method('FindAsync(int)', true)] }),
+    node({ id: 'Ns.IMany', column: 'logic', typeKind: 'interface' }),
+    node({ id: 'Ns.Svc', column: 'entry', methods: [method('Do()', true)] }),
+  ]);
+  const classOf = new Map([['Ns.IRepo', 'Ns.Repo']]);
+  it('implementation opened through an interface', () => {
+    const s = call('Ns.IRepo', 'FindAsync(int)', [{ typeId: 'Ns.Repo', signature: 'FindAsync(int)' }]);
+    expect(callView(s, resolveCall(s, map, classOf), map, classOf))
+      .toEqual({ label: 'Repo.FindAsync', via: 'IRepo', implementations: 0, column: 'data' });
+  });
+  it('concrete target', () => {
+    const s = call('Ns.Svc', 'Do()');
+    expect(callView(s, resolveCall(s, map, classOf), map, classOf))
+      .toEqual({ label: 'Svc.Do', via: null, implementations: 0, column: 'entry' });
+  });
+  it('several implementations show the interface method and the count', () => {
+    const s = call('Ns.IMany', 'Run()', [{ typeId: 'A', signature: 'Run()' }, { typeId: 'B', signature: 'Run()' }]);
+    expect(callView(s, resolveCall(s, map, classOf), map, classOf))
+      .toEqual({ label: 'IMany.Run', via: null, implementations: 2, column: 'logic' });
+  });
+  it('paired interface not opened takes the class column', () => {
+    const s = call('Ns.IRepo', 'Gone()');
+    expect(callView(s, { kind: 'none' }, map, classOf).column).toBe('data');
+  });
+  it('off-map target has no column', () => {
+    const s = call('Other.Thing', 'Go(string)');
+    expect(callView(s, { kind: 'none' }, map, classOf)).toEqual({ label: 'Thing.Go', via: null, implementations: 0, column: null });
   });
 });

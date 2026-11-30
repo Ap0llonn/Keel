@@ -1,16 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
-  addComponent, connect, plannedNodeId, sliceSlug, type ArchitectureMap, type MapState, type Plan,
+  addComponent, connect, plannedNodeId, sliceSlug, type ArchitectureMap, type MapState, type Plan, type PlanningNode,
+  type TypeFlows,
 } from '@keel/core';
 import { ConflictDialog } from '../components/ConflictDialog';
+import { FlowView, type SelectedStep } from '../components/FlowView';
 import { Header } from '../components/Header';
 import { Inspector } from '../components/Inspector';
 import { MapView } from '../components/MapView';
 import { NewSliceDialog } from '../components/NewSliceDialog';
 import { PlanInspector } from '../components/PlanInspector';
-import { fetchMap, requestAnalyze } from '../lib/api';
+import { StepInspector } from '../components/StepInspector';
+import { fetchFlow, fetchMap, requestAnalyze } from '../lib/api';
+import { canOpenFlow, drillReducer, trailLabel, type DrillFrame } from '../lib/flow';
 import { pairInterfaces } from '../lib/pairs';
 import { connectTarget, inspectedPlanComponent, saveIndicator } from '../lib/planning';
 import { planningBlockedReason } from '../lib/profile';
@@ -18,6 +22,8 @@ import { usePlanning } from '../lib/usePlanning';
 import { usePlans } from '../lib/usePlans';
 
 const POLL_MS = 1000;
+
+const openFlowCheck = (node: PlanningNode) => canOpenFlow(node, node.planned !== null, node.typeKind === 'interface');
 
 export default function Page() {
   const [state, setState] = useState<MapState | null>(null);
@@ -74,6 +80,45 @@ export default function Page() {
   useEffect(() => {
     if (shownMap && selectedId && !shownMap.nodes.some((n) => n.id === selectedId)) setSelectedId(null);
   }, [shownMap, selectedId]);
+
+  // Method-flow drill-in: a non-empty stack replaces the map canvas; the map selection is kept underneath.
+  const [drill, dispatch] = useReducer(drillReducer, []);
+  const [flows, setFlows] = useState<Record<string, TypeFlows | { error: string }>>({});
+  const [step, setStep] = useState<SelectedStep | null>(null);
+  const frame = drill.length > 0 ? drill[drill.length - 1]! : null;
+  const frameFlows = frame ? flows[frame.typeId] : undefined;
+
+  // A new analysis rewrites the facts: drop cached flows so the open type is fetched again.
+  useEffect(() => { setFlows({}); }, [map]);
+  useEffect(() => {
+    if (!frame || frameFlows) return;
+    const typeId = frame.typeId;
+    let cancelled = false;
+    fetchFlow(typeId).then(
+      (f) => { if (!cancelled) setFlows((c) => ({ ...c, [typeId]: f })); },
+      (e: unknown) => { if (!cancelled) setFlows((c) => ({ ...c, [typeId]: { error: e instanceof Error ? e.message : String(e) } })); },
+    );
+    return () => { cancelled = true; };
+  }, [frame, frameFlows]);
+  useEffect(() => { setStep(null); }, [drill]);
+  useEffect(() => {
+    if (drill.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('input, textarea, select, dialog')) return;
+      dispatch({ type: 'back' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drill.length]);
+
+  const openFlow = (frame: DrillFrame) => dispatch({ type: 'open', frame });
+  /** Opens a map card's flows (double-click or the inspector), when it has any. */
+  const openType = (id: string, signature?: string) => {
+    const node = paired?.map.nodes.find((n) => n.id === id);
+    if (node && openFlowCheck(node).ok) openFlow(signature ? { typeId: id, signature } : { typeId: id });
+  };
 
   const select = (picked: string | null) => {
     const id = picked && paired ? (paired.classOf.get(picked) ?? picked) : picked;
@@ -182,13 +227,46 @@ export default function Page() {
               <button className="btn primary" onClick={analyze}>Retry</button>
             </div></div>
           )}
+          {map && shownMap && frame && (
+            <div className="drill">
+              <nav className="trail" aria-label="Flow trail">
+                <button type="button" className="link" onClick={() => dispatch({ type: 'close' })}>Map</button>
+                {drill.map((f, i) => (
+                  <span key={i}>
+                    <span className="sep" aria-hidden>›</span>
+                    {i === drill.length - 1
+                      ? <span aria-current="page">{trailLabel(f)}</span>
+                      : <button type="button" className="link" onClick={() => dispatch({ type: 'to', index: i })}>{trailLabel(f)}</button>}
+                  </span>
+                ))}
+                <span className="hint">Esc goes back</span>
+              </nav>
+              <div className="drill-canvas">
+                {!frameFlows && <div className="center"><div className="spinner" /></div>}
+                {frameFlows && 'error' in frameFlows && (
+                  <div className="center"><div className="status-card">
+                    <h2>Can’t load this type’s flows</h2>
+                    <pre>{frameFlows.error}</pre>
+                  </div></div>
+                )}
+                {frameFlows && !('error' in frameFlows) && (
+                  <FlowView
+                    key={drill.length} flows={frameFlows} focus={frame.signature} map={paired!.map} classOf={paired!.classOf}
+                    selectedId={step?.id ?? null} onSelectStep={setStep} onOpen={openFlow}
+                  />
+                )}
+              </div>
+            </div>
+          )}
           {map && shownMap && (
             <>
-              <MapView
-                map={paired!.map} interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
-                onAddComponent={addToRow} onConnect={connectNodes}
-                fitKey={planning.focused ? `focus:${planSlug}` : 'all'}
-              />
+              {!frame && (
+                <MapView
+                  map={paired!.map} interfaceOf={paired!.interfaceOf} selectedId={selectedId} onSelect={select}
+                  onAddComponent={addToRow} onConnect={connectNodes} onOpen={(id) => openType(id)}
+                  fitKey={planning.focused ? `focus:${planSlug}` : 'all'}
+                />
+              )}
               {analyzing && <div className="banner"><div className="spinner" /> Re-analyzing…</div>}
               {state?.status === 'error' && (
                 <div className="banner error">
@@ -210,14 +288,20 @@ export default function Page() {
             </>
           )}
         </div>
-        {map && shownMap && selected && !selectedPlanned && (
+        {frame && step && paired && (
+          <StepInspector
+            key={step.id} selected={step} map={paired.map} classOf={paired.classOf} onOpen={openFlow} onClose={() => setStep(null)}
+          />
+        )}
+        {!frame && map && shownMap && selected && !selectedPlanned && (
           <Inspector
             key={selected.id} map={shownMap} node={selected} iface={paired?.interfaceOf.get(selected.id) ?? null} onSelect={select} onClose={() => setSelectedId(null)}
             onMapState={setState} onReanalyze={analyze}
+            flow={openFlowCheck(selected)} onOpenFlow={(signature) => openType(selected.id, signature)}
             planning={{ map, plans: planning.plans, planSlug, run: planning.run }}
           />
         )}
-        {map && selectedPlanned && plannedEntry && (
+        {!frame && map && selectedPlanned && plannedEntry && (
           <PlanInspector
             key={`${selectedPlanned.slug}:${selectedPlanned.componentId}`}
             plan={plannedEntry.plan} slug={selectedPlanned.slug} component={plannedComponent} map={map}
@@ -227,7 +311,7 @@ export default function Page() {
             onDelete={() => deletePlan(selectedPlanned.slug)} onClose={() => setSelectedId(null)}
           />
         )}
-        {map && !selected && planPanel && planSlug && planEntry && (
+        {!frame && map && !selected && planPanel && planSlug && planEntry && (
           <PlanInspector
             key={`plan:${planSlug}`}
             plan={planEntry.plan} slug={planSlug} component={null} map={map}

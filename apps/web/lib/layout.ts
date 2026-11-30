@@ -9,7 +9,7 @@ export const LANE_W = 320;
 export const ROW_PAD = 28;
 export const HEADER_H = 40;
 const COLUMNS: Column[] = ['entry', 'logic', 'data'];
-const COLUMN_ROLE: Record<Column, string> = { entry: 'entry', logic: 'orchestration', data: 'data-access' };
+export const COLUMN_ROLE: Record<Column, string> = { entry: 'entry', logic: 'orchestration', data: 'data-access' };
 
 export interface PositionedNode { id: string; x: number; y: number; columnIndex: number; rowIndex: number }
 export interface Band { name: string; y: number; height: number }

@@ -190,10 +190,12 @@ interface Props {
   onAddComponent: (slug: string, kind: string) => void;
   /** A drag from a planned node's handle ended on `targetId`. */
   onConnect: (sourceId: string, targetId: string) => void;
+  /** A type card was double-clicked (opens its method flows when it has any). */
+  onOpen: (id: string) => void;
   fitKey: string;
 }
 
-export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, fitKey }: Props) {
+export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
   const layout = useMemo(() => layoutMap(map), [map]);
 
   // Built once per map; selection only swaps classNames below, so node data stays referentially stable.
@@ -283,6 +285,7 @@ export function MapView({ map, interfaceOf, selectedId, onSelect, onAddComponent
         edges={edges}
         nodeTypes={nodeTypes}
         onNodeClick={(_, n) => n.type === 'type' && onSelect(n.id)}
+        onNodeDoubleClick={(_, n) => n.type === 'type' && onOpen(n.id)}
         onPaneClick={() => onSelect(null)}
         onConnect={(c: Connection) => onConnect(c.source, c.target)}
         isValidConnection={(c) => c.source !== c.target}

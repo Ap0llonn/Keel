@@ -23,6 +23,10 @@ interface Props {
   /** Hands a fresh map state (from moving a type) to the page. */
   onMapState: (state: MapState) => void;
   onReanalyze: () => void;
+  /** Whether this type's method flows can be opened (lib/flow canOpenFlow). */
+  flow: { ok: true } | { ok: false; reason: string };
+  /** Opens the method flows, focused on `signature` when given. */
+  onOpenFlow: (signature?: string) => void;
   planning: {
     /** The analyzed map, which edit ops resolve types against. */
     map: ArchitectureMap;
@@ -33,7 +37,7 @@ interface Props {
   };
 }
 
-export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onReanalyze, planning }: Props) {
+export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onReanalyze, flow, onOpenFlow, planning }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [columnError, setColumnError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -87,6 +91,10 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
         <span>· {node.row}</span>
       </div>
       <div className="sub mono" style={{ marginTop: 6 }}>{node.file}</div>
+      <button
+        type="button" className="btn small open-flow" disabled={!flow.ok} title={flow.ok ? undefined : flow.reason}
+        onClick={() => onOpenFlow()}
+      >Open flow</button>
       <p className="column-line">Column: {COLUMN_LABEL[node.column]} — {node.columnReason}</p>
       <div className="column-controls">
         <label>
@@ -164,7 +172,9 @@ export function Inspector({ map, node, iface, onSelect, onClose, onMapState, onR
           <ul>
             {node.methods.map((m, i) => (
               <li key={`${m.name}-${i}`}>
-                {m.name}({m.parameters.map((p) => `${p.type} ${p.name}`).join(', ')}): {m.returnType}
+                {flow.ok && m.hasFlow
+                  ? <button type="button" className="link" title="Open this method's flow" onClick={() => onOpenFlow(m.signature)}>{m.name}</button>
+                  : m.name}({m.parameters.map((p) => `${p.type} ${p.name}`).join(', ')}): {m.returnType}
                 {m.accessibility !== 'public' && <span className="tag">{m.accessibility}</span>}
                 {m.bodyKind === 'notImplemented' && <span className="tag stub">not implemented</span>}
               </li>
