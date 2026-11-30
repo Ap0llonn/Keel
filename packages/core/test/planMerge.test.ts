@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   connect, createSlicePlan, focusMap, mergePlansIntoMap, planMethodOnExisting, plannedNodeId, sliceSlug,
-  plannedColumn, type ArchitectureMap, type EditContext, type MapNode, type Plan, type TypeFact,
+  plannedColumn, planRow, buildArchitectureMap, inferConventions, type Conventions, type ArchitectureMap, type EditContext, type MapNode, type Plan, type TypeFact,
 } from '../src/index.js';
+import { chainFacts } from './fixtures.js';
+import { folderAppFacts } from './folderAppFixture.js';
 import { makeType } from './helpers.js';
 import { now, setup } from './planFixture.js';
 
@@ -309,5 +311,49 @@ describe('planned node columns', () => {
     expect(repo.column).toBe(real.nodes.find((n) => n.id === repo.id)!.column);
     const gone = mergePlansIntoMap({ ...map, nodes: map.nodes.filter((n) => n.id !== REPO) }, [plan], conventions);
     expect(gone.nodes.find((n) => n.id === REPO)).toMatchObject({ missing: true, column: 'logic', columnOverridden: false });
+  });
+});
+
+describe('plans in an architecture style', () => {
+  const inStyle = (c: Conventions, style: string): Conventions => ({ ...c, architecture: { style, source: 'user-edited' } });
+  const bare = { ...setup().map, nodes: [] as MapNode[] };
+
+  it('puts a planned Repository in the clean infrastructure column, and in layered data', () => {
+    const { map, conventions } = setup();
+    const f = chainFacts();
+    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    const lanes = [{ kind: 'Repository', role: 'data-access' as const, depth: 3 }];
+    const noNodes = (m: ArchitectureMap): ArchitectureMap => ({ ...m, nodes: [], lanes });
+    expect(plannedColumn(noNodes(clean), 'Repository', conventions)).toBe('infrastructure');
+    expect(plannedColumn(noNodes(map), 'Repository', conventions)).toBe('data');
+  });
+
+  it('sends ties and unknown kinds to the style tie column', () => {
+    const { map, conventions } = setup();
+    const f = chainFacts();
+    const clean = buildArchitectureMap(f, inStyle(inferConventions(f, now), 'clean'));
+    expect(plannedColumn(clean, 'Nothing', conventions)).toBe('application');
+    expect(plannedColumn({ ...bare, style: { ...map.style, id: 'mystery' } }, 'Nothing', conventions)).toBe('logic');
+  });
+
+  it('takes the map row whose singular stem matches the plan slice', () => {
+    const f = folderAppFacts();
+    const conv = inferConventions(f, now);
+    const full = buildArchitectureMap(f, conv);
+    expect(full.style.id).toBe('vertical-slices');
+    // Orders as if not yet implemented, so the plan's components stay planned rather than folding onto classes.
+    const map = { ...full, nodes: full.nodes.filter((n) => n.row !== 'Orders') };
+    expect(planRow(map, 'Order')).toBe('Orders');
+    expect(planRow(map, 'Invoice')).toBe('Invoice');
+    const plan = createSlicePlan({ slice: 'Order', ops: ['get'], now }, map, conv, []);
+    const pm = mergePlansIntoMap(map, [plan], conv);
+    const planned = pm.nodes.filter((n) => n.planned);
+    expect(planned.length).toBeGreaterThan(0);
+    expect(planned.every((n) => n.row === 'Orders')).toBe(true);
+    expect(pm.plannedRows).toEqual([{ name: 'Orders', slug: sliceSlug('Order') }]);
+    expect(pm.rows.filter((r) => r.name === 'Orders')).toHaveLength(1);
+    const inv = mergePlansIntoMap(map, [createSlicePlan({ slice: 'Invoice', ops: ['get'], now }, map, conv, [])], conv);
+    expect(inv.nodes.filter((n) => n.planned).every((n) => n.row === 'Invoice')).toBe(true);
+    for (const n of planned) expect(map.violations.some((v) => v.from === n.id || v.to === n.id)).toBe(false);
   });
 });

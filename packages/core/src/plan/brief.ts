@@ -1,8 +1,32 @@
+import { DEFAULT_STYLE_ID, styleById } from '../styles/schema.js';
 import type { Profile } from '../profiles/schema.js';
 import type { ComponentDetails, PlanDetails } from './details.js';
 
 const code = (s: string) => `\`${s}\``;
 const doneTag = (status: string) => (status === 'done' ? ' (done, skip)' : '');
+
+/** The style, its columns and dependency rules, and the plan row's current violations. */
+function architectureSection(details: PlanDetails): string[] {
+  const style = styleById(details.style) ?? styleById(DEFAULT_STYLE_ID)!;
+  const rules = style.rules;
+  const label = new Map(style.columns.map((c) => [c.id, c.label]));
+  const unchecked = !rules.columns && !rules.rowsIndependent;
+  const out = ['## Architecture', '', `Style: ${style.displayName}${unchecked ? ' (no rules checked)' : ''}`, ''];
+  for (const c of style.columns) out.push(`- ${c.label}: ${c.subtitle ?? c.planRoles.join(', ')}`);
+  const sentences: string[] = [];
+  if (rules.columns) {
+    for (const c of style.columns) {
+      const tos = rules.columns[c.id];
+      if (!tos) continue;
+      sentences.push(`- ${c.label} may depend on: ${tos.length ? tos.map((t) => label.get(t) ?? t).join(', ') : 'nothing'}.`);
+    }
+  }
+  if (rules.rowsIndependent) sentences.push('- Slices must not depend on each other; shared code goes in Shared.');
+  if (sentences.length) out.push('', ...sentences);
+  if (details.violations.length) out.push('', '### Current violations', '', ...details.violations.map((v) => `- ${v.message}`));
+  out.push('');
+  return out;
+}
 
 const FILES_HEADING = '## Files to create or complete';
 
@@ -53,6 +77,7 @@ export function buildBrief(details: PlanDetails, profile: Profile): string {
     out.push('## Warnings', '', ...details.warnings.map((w) => `- ${w}`), '');
   }
 
+  out.push(...architectureSection(details));
   out.push(
     '## Goal', '',
     `Implement the ${code(details.slice)} slice planned in Keel.`,

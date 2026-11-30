@@ -1,5 +1,6 @@
 import type { Conventions } from '../conventions/schema.js';
-import type { LayerColumn } from '../map/columns.js';
+import { normalizeStem } from '../naming.js';
+import { DEFAULT_STYLE_ID, styleById } from '../styles/schema.js';
 import { OTHER_ROW, type ArchitectureMap, type MapEdge, type MapNode } from '../map/buildMap.js';
 import { sliceSlug, type Plan, type PlannedMethod, type PlanStatus } from './schema.js';
 import { deriveTargets } from './targets.js';
@@ -33,22 +34,30 @@ export interface PlanningMap extends Omit<ArchitectureMap, 'nodes' | 'edges'> {
   plannedRows: { name: string; slug: string }[];
 }
 
-const ROLE_COLUMN: Record<string, LayerColumn> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
-
 /**
- * The column a planned node of `kind` takes: the one most existing nodes of that kind sit in (ties go to
- * logic), else the kind's role (entry, orchestration, data-access), else logic.
+ * The column a planned node of `kind` takes: the one most existing nodes of that kind sit in, else the first
+ * column of the map's style that takes the kind's role, else the style's tie column (the orchestration column,
+ * or the middle one). Ties go to the tie column too. An unknown style is treated as layered.
  */
 export function plannedColumn(map: ArchitectureMap, kind: string, conventions: Conventions): string {
+  const style = styleById(map.style.id) ?? styleById(DEFAULT_STYLE_ID)!;
+  const cols = style.columns;
+  const tie = (cols.find((c) => c.planRoles.includes('orchestration')) ?? cols[Math.floor(cols.length / 2)]!).id;
   const counts = new Map<string, number>();
   for (const n of map.nodes) if (n.kind === kind) counts.set(n.column, (counts.get(n.column) ?? 0) + 1);
   if (counts.size > 0) {
     const top = Math.max(...counts.values());
     const winners = [...counts].filter(([, c]) => c === top).map(([col]) => col);
-    return winners.length === 1 ? winners[0]! : 'logic';
+    return winners.length === 1 ? winners[0]! : tie;
   }
   const role = (conventions.layers.find((l) => l.kind === kind) ?? map.lanes.find((l) => l.kind === kind))?.role;
-  return (role && ROLE_COLUMN[role]) || 'logic';
+  return (role && cols.find((c) => c.planRoles.includes(role))?.id) || tie;
+}
+
+/** The map row a plan slice belongs to: the one with the same singular stem ("Order" is "Orders"), else the slice name. */
+export function planRow(map: ArchitectureMap, sliceName: string): string {
+  const stem = normalizeStem(sliceName);
+  return map.rows.find((r) => normalizeStem(r.name) === stem)?.name ?? sliceName;
 }
 
 export const plannedNodeId = (slug: string, componentId: string): string => `plan:${slug}:${componentId}`;
@@ -116,11 +125,12 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
 
   for (const plan of sorted) {
     const slug = sliceSlug(plan.slice);
+    const row = planRow(map, plan.slice);
     const endpoint = new Map<string, string>();
     let folded = 0;
     let unfolded = 0;
     const planMethods = (id: string, methods: PlannedMethod[]) => {
-      const acc = ensureExisting(id, plan.slice);
+      const acc = ensureExisting(id, row);
       acc.methods.push(...methods);
       if (methods.length > 0) acc.from = [...(acc.from ?? []), slug];
       return acc;
@@ -140,7 +150,7 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
         const id = plannedNodeId(slug, c.id);
         endpoint.set(c.id, id);
         nodes.set(id, {
-          id, name, kind: c.kind, lane: c.kind, row: plan.slice, typeKind: 'class',
+          id, name, kind: c.kind, lane: c.kind, row, typeKind: 'class',
           column: plannedColumn(map, c.kind, conventions), columnReason: `Planned ${c.kind}`, columnOverridden: false,
           file: targets?.file ?? '', methods: [], hasConstructorFlow: false, properties: c.properties, dependencies: [],
           planned: { slug, componentId: c.id, interfaceName: targets?.interfaceName ?? null, status: c.status },
@@ -153,14 +163,14 @@ export function mergePlansIntoMap(map: ArchitectureMap, plans: Plan[], conventio
     }
     // A plan keeps its row unless it folded at least one `new` component and has none left unfolded.
     const fullyFolded = folded > 0 && unfolded === 0;
-    if (!fullyFolded) plannedRows.push({ name: plan.slice, slug });
-    if (!rowNames.has(plan.slice)) {
-      rowNames.add(plan.slice);
-      planRows.push({ name: plan.slice });
+    if (!fullyFolded) plannedRows.push({ name: row, slug });
+    if (!rowNames.has(row)) {
+      rowNames.add(row);
+      planRows.push({ name: row });
     }
     for (const k of plan.connections) {
-      const from = endpoint.get(k.from) ?? (ensureExisting(k.from, plan.slice), k.from);
-      const to = endpoint.get(k.to) ?? (ensureExisting(k.to, plan.slice), k.to);
+      const from = endpoint.get(k.from) ?? (ensureExisting(k.from, row), k.from);
+      const to = endpoint.get(k.to) ?? (ensureExisting(k.to, row), k.to);
       if (from === to || joined(from, to)) continue;
       edges.push({ from, to, kind: 'planned', payload: k.payload, slug });
     }
