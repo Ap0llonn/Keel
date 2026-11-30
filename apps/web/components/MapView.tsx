@@ -7,7 +7,7 @@ import {
 import { createPortal } from 'react-dom';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PlanStatus, PlanningMap, PlanningNode } from '@keel/core';
-import { CHIP_H, chipIdsOf, columnStackIndex, edgeHandles, HEADER_H, layoutMap, NODE_H, NODE_W } from '../lib/layout';
+import { CHIP_H, chipIdsOf, chipTag, columnStackIndex, edgeHandles, HEADER_H, layoutMap, NODE_H, NODE_W } from '../lib/layout';
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
@@ -110,8 +110,9 @@ const ChipNode = memo(function ChipNode({ data }: NodeProps<Node<ChipData>>) {
   const { node, role } = data;
   return (
     <div className="chip-node" style={{ ['--node-color' as string]: roleVar(role) }} title={node.id}>
+      <Handle id="t-left" type="target" position={Position.Left} className="drop-target" isConnectableStart={false} />
       <span className="name">{displayName(node.name)}</span>
-      <span className="kind">{node.kind ?? node.typeKind}</span>
+      <span className="kind">{chipTag(node)}</span>
     </div>
   );
 });
@@ -239,7 +240,7 @@ interface Props {
 }
 
 export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSelect, onAddComponent, onConnect, onOpen, fitKey }: Props) {
-  const chipIds = useMemo(() => chipIdsOf(map.nodes, map.violations, originOf), [map, originOf]);
+  const chipIds = useMemo(() => chipIdsOf(map.nodes, map.violations, originOf, map.edges), [map, originOf]);
   const layout = useMemo(() => layoutMap(map, chipIds), [map, chipIds]);
   // Copies of a shared type are the same type: every callback and highlight works on the real id.
   const origin = (id: string) => originOf.get(id) ?? id;
@@ -282,7 +283,7 @@ export function MapView({ map, originOf, rowsOf, interfaceOf, selectedId, onSele
       return {
         id: p.id, type: 'chip', position: { x: p.x, y: p.y },
         data: chipDataOf(node, node.lane ? (roleOf.get(node.lane) ?? 'other') : 'other'),
-        width: p.width, height: CHIP_H, draggable: false, connectable: false,
+        width: p.width, height: CHIP_H, draggable: false,
       };
     });
     const slots: Node[] = layout.slots.filter((s) => s.kinds.length > 0).map((s) => ({

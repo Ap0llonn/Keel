@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchitectureMap, MapColumn, MapNode, PlanningMap, PlanningNode } from '@keel/core';
-import { chipIdsOf, chipWidth, CHIP_GAP, CHIP_H, columnStackIndex, edgeHandles, GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
+import { chipIdsOf, chipTag, chipWidth, CHIP_GAP, CHIP_H, columnStackIndex, edgeHandles, GAP, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {
   return {
@@ -149,9 +149,19 @@ describe('layoutMap', () => {
       id: `X${i}`, lane: i % 2 ? 'Repository' : null, row: i % 3 ? 'User' : 'Other', column: (['entry', 'logic', 'data'] as const)[i % 3],
       ...(i % 3 === 0 ? { typeKind: 'record' } : {}),
     }));
-    const m = mapOf([...base, ...crowd]);
-    const { nodes, chips, slots } = layoutMap(m, chipIdsOf(m.nodes, []));
+    const plain = (n: MapNode): PlanningNode => ({ ...n, planned: null, plannedMethodCount: 0, missing: false });
+    const m = mapOf([...base, ...crowd], ['Product', 'User', 'Other', 'Order']);
+    const pm = {
+      ...m, nodes: m.nodes.map(plain), edges: [], plannedRows: [{ name: 'Order', slug: 'order' }],
+      rows: m.rows,
+    } as PlanningMap;
+    const orderDtos = Array.from({ length: 9 }, (_, i) => plain(node({ id: `OrderDto${i}`, typeKind: 'record', row: 'Order', column: 'logic' })));
+    const orderCards = Array.from({ length: 5 }, (_, i) => plain(node({ id: `OrderSvc${i}`, lane: 'Service', row: 'Order', column: 'logic', methods: [{ name: 'Do' } as MapNode['methods'][number]] })));
+    pm.nodes = [...pm.nodes, ...orderDtos, ...orderCards];
+    const { nodes, chips, slots } = layoutMap(pm, chipIdsOf(pm.nodes, []));
     expect(chips.length).toBeGreaterThan(0);
+    expect(chips.some((c) => pm.nodes.find((n) => n.id === c.id)!.row === 'Order')).toBe(true);
+    expect(slots.length).toBeGreaterThan(0);
     const boxes = [
       ...nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: NODE_W, h: NODE_H })),
       ...chips.map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.width, h: CHIP_H })),
@@ -222,6 +232,17 @@ describe('chips', () => {
     expect([...chips].sort()).toEqual(['OrderStatus', 'UserDto', 'UserDto@Product']);
   });
 
+  it('chipIdsOf keeps the end of a planned edge a card, not a chip', () => {
+    const nodes = [dto('PlannedTarget'), dto('UsedDto'), dto('Copy@Product')];
+    const edges = [
+      { from: 'Svc', to: 'PlannedTarget', kind: 'planned' },
+      { from: 'Svc', to: 'UsedDto', kind: 'uses' },
+      { from: 'Svc', to: 'Copy', kind: 'planned' },
+    ];
+    const chips = chipIdsOf(nodes, [], new Map([['Copy@Product', 'Copy']]), edges);
+    expect([...chips]).toEqual(['UsedDto']);
+  });
+
   it('lays chips in a strip under the cell cards, not as cards', () => {
     // `base`'s UserService has no methods, so it would itself be a chip: give it one to stay a card.
     const service = node({ id: 'UserService', lane: 'Service', methods: [{ name: 'Get' } as MapNode['methods'][number]] });
@@ -245,7 +266,10 @@ describe('chips', () => {
   });
 
   it('caps a chip at its cell width and wraps the strip', () => {
-    expect(chipWidth('X'.repeat(200), NODE_W)).toBe(NODE_W);
+    expect(chipWidth('X'.repeat(200), 'record', NODE_W)).toBe(NODE_W);
+    expect(chipWidth('UserDto', 'record', NODE_W)).toBeGreaterThan(chipWidth('UserDto', '', NODE_W));
+    expect(chipTag({ kind: null, typeKind: 'record' })).toBe('record');
+    expect(chipTag({ kind: 'Dto', typeKind: 'record' })).toBe('Dto');
     const many = Array.from({ length: 12 }, (_, i) => dto(`Dto${i}Long`));
     const m = mapOf(many, ['User']);
     const { chips } = layoutMap(m, chipIdsOf(m.nodes, []));

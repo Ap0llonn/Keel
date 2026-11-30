@@ -11,25 +11,35 @@ export const HEADER_H = 40;
 export const CHIP_H = 22;
 export const CHIP_GAP = 6;
 
-/** Width of a data-type chip: its name, capped at `max` (the cell's inner width). */
-export function chipWidth(name: string, max: number): number {
-  return Math.min(max, 28 + 7 * displayName(name).length);
+/** The kind tag a chip shows after its name. */
+export function chipTag(node: { kind: string | null; typeKind: string }): string {
+  return node.kind ?? node.typeKind;
+}
+
+/** Width of a data-type chip: its name and kind tag, capped at `max` (the cell's inner width). */
+export function chipWidth(name: string, tag: string, max: number): number {
+  return Math.min(max, 28 + 7 * displayName(name).length + 6 + 6 * tag.length);
 }
 
 /**
  * Cards drawn as chips: real (not planned, folded or missing) method-less data types that are not interfaces and are
- * not an end of any violation. `originOf` maps a copy's id to its real id, which is what violations name.
+ * not an end of any violation or planned link. `originOf` maps a copy's id to its real id, which is what violations
+ * and edges name.
  */
 export function chipIdsOf(
   nodes: (PlanningNode | MapNode)[], violations: { from: string; to: string }[], originOf?: Map<string, string>,
+  edges?: { from: string; to: string; kind: string }[],
 ): Set<string> {
-  const violated = new Set(violations.flatMap((v) => [v.from, v.to]));
+  const violated = new Set([
+    ...violations.flatMap((v) => [v.from, v.to]),
+    ...(edges ?? []).filter((e) => e.kind === 'planned').flatMap((e) => [e.from, e.to]),
+  ]);
   const out = new Set<string>();
   for (const n of nodes) {
     const f = n as Partial<PlanningNode>;
     if (f.planned || f.folded || f.missing) continue;
     if (n.typeKind === 'interface' || n.methods.length > 0) continue;
-    if (violated.has(originOf?.get(n.id) ?? n.id)) continue;
+    if (violated.has(n.id) || violated.has(originOf?.get(n.id) ?? n.id)) continue;
     out.add(n.id);
   }
   return out;
@@ -130,7 +140,7 @@ export function layoutMap(
     let x = 0;
     let line = 0;
     const placed = list.map((n) => {
-      const width = chipWidth(n.name, max);
+      const width = chipWidth(n.name, chipTag(n), max);
       if (x > 0 && x + width > max) { x = 0; line++; }
       const at = { id: n.id, dx: x, line, width };
       x += width + CHIP_GAP;
