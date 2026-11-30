@@ -41,6 +41,19 @@ describe('inferConventions', () => {
     expect(byKind(conv, 'Repository').placement.project).toBe('CleanApi.Infrastructure');
   });
 
+  it('takes examples from the placement folder, skipping members that live elsewhere', () => {
+    const facts = makeFacts({
+      types: [
+        ...['Order', 'Product', 'User'].map((S) =>
+          makeType({ name: `${S}Handler`, file: `src/Handlers/${S}Handler.cs`, namespace: 'App.Handlers', methods: [m('Handle')] })),
+        makeType({ name: 'AuditHandler', file: 'src/Legacy/AuditHandler.cs', namespace: 'App.Legacy', methods: [m('Handle')] }),
+      ],
+    });
+    expect(byKind(inferConventions(facts, now), 'Handler').examples).toEqual([
+      'src/Handlers/OrderHandler.cs', 'src/Handlers/ProductHandler.cs', 'src/Handlers/UserHandler.cs',
+    ]);
+  });
+
   it('detects folder-per-slice placement', () => {
     const facts = makeFacts({
       types: ['User', 'Product'].map((S) =>

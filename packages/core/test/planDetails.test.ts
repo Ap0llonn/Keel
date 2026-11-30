@@ -29,7 +29,9 @@ describe('planDetails', () => {
     const source = plan.components.find((c) => c.name === 'OrderSupervisor')!;
     const t = deriveTargets(source, conventions)!;
     const convention = conventions.components.find((c) => c.kind === 'Supervisor')!;
-    expect(sup.targets).toEqual({ ...t, project: convention.placement.project, exists: false, interfaceExists: false });
+    expect(sup.targets).toEqual({
+      ...t, project: convention.placement.project, interfaceProject: convention.placement.project, exists: false, interfaceExists: false,
+    });
     expect(sup.registration).toEqual({
       file: convention.registration!.file, line: 'AddScoped<IOrderSupervisor, OrderSupervisor>()',
     });

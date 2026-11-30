@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CSHARP_PROFILE, buildBrief, createSlicePlan, planDetails, type Plan } from '../src/index.js';
+import { CSHARP_PROFILE, buildBrief, createSlicePlan, displayTypeName, planDetails, type Conventions, type Plan } from '../src/index.js';
 import { now, setup } from './planFixture.js';
 
 function fixture(patch: (p: Plan) => Plan = (p) => p, existing: ReadonlySet<string> = new Set()) {
@@ -13,7 +13,7 @@ const at = (s: string, needle: string) => { const i = s.indexOf(needle); expect(
 describe('buildBrief', () => {
   it('orders the headings', () => {
     const { brief } = fixture();
-    const order = ['## Goal', '## Rules', '## Files to create', '## Members', '## Connections', '## Changes to existing code', '## Status ids'];
+    const order = ['## Goal', '## Rules', '## Files to create or complete', '## Members', '## Connections', '## Changes to existing code', '## Status ids'];
     const idx = order.map((h) => at(brief, h));
     expect([...idx].sort((a, b) => a - b)).toEqual(idx);
     expect(brief).not.toContain('## Not placeable');
@@ -45,10 +45,42 @@ describe('buildBrief', () => {
     const { brief, details } = fixture();
     const sup = details.components.find((c) => c.name === 'OrderSupervisor')!;
     const t = sup.targets!;
-    const files = brief.slice(at(brief, '## Files to create'), at(brief, '## Members'));
+    const files = brief.slice(at(brief, '## Files to create or complete'), at(brief, '## Members'));
     expect(at(files, t.interfaceFile!)).toBeLessThan(at(files, t.file));
     expect(files).toContain(t.namespace);
     expect(files).toContain(sup.convention!.examples[0]!);
+  });
+
+  it('places an interface by its own convention and keeps class-only rules off it', () => {
+    const { map, conventions: base } = setup();
+    const conventions: Conventions = {
+      ...base,
+      components: base.components.map((c) => (c.kind === 'Supervisor' ? {
+        ...c,
+        interfacePlacement: { project: 'App.Ports', folderPattern: 'src/App.Ports', namespacePattern: 'App.Ports' },
+        shape: { ...c.shape, baseType: 'App.Core.SupervisorBase`1' },
+      } : c)),
+    };
+    const plan = createSlicePlan({ slice: 'Order', ops: ['get'], now }, map, conventions, []);
+    const brief = buildBrief(planDetails(plan, conventions, map, new Set()), CSHARP_PROFILE);
+    const lines = brief.split('\n');
+    const iface = lines.findIndex((l) => l.includes('src/App.Ports/IOrderSupervisor.cs'));
+    const cls = lines.findIndex((l) => l.includes('Supervisors/OrderSupervisor.cs'));
+    expect(iface).toBeGreaterThanOrEqual(0);
+    const ifaceBlock = lines.slice(iface, cls).join('\n');
+    expect(ifaceBlock).toContain('project `App.Ports`, namespace `App.Ports`');
+    expect(ifaceBlock).toContain('new file: create it');
+    expect(ifaceBlock).not.toMatch(/base type|constructor injection|imitate/);
+    const clsBlock = lines.slice(cls, cls + 9).join('\n');
+    expect(clsBlock).toContain('implements: `IOrderSupervisor`');
+    expect(clsBlock).toContain('base type: `App.Core.SupervisorBase<T>`');
+    expect(clsBlock).toContain('constructor injection');
+  });
+
+  it('writes .NET generic metadata names as source code does', () => {
+    expect(displayTypeName('Repository`1')).toBe('Repository<T>');
+    expect(displayTypeName('Ns.Map`2')).toBe('Ns.Map<T1, T2>');
+    expect(displayTypeName('Plain')).toBe('Plain');
   });
 
   it('shows member signatures', () => {
@@ -85,7 +117,7 @@ describe('buildBrief', () => {
     expect(np).toContain('OrderSupervisor');
     expect(np).toContain('`planned`');
     const before = brief.slice(0, at(brief, '## Not placeable'));
-    expect(before.slice(at(before, '## Files to create'), at(before, '## Members'))).not.toContain('OrderSupervisor.cs');
+    expect(before.slice(at(before, '## Files to create or complete'), at(before, '## Members'))).not.toContain('OrderSupervisor.cs');
   });
 
   it('lists planned methods of existing components under changes', () => {

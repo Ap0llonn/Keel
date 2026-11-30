@@ -43,13 +43,29 @@ function dirname(file: string): string {
 /** typeId → the slice (entity) it belongs to; templating folders on it handles action-named types. */
 type EntityOf = Map<string, string>;
 
+function stemsOf(members: TypeFact[], kind: string, profile: Profile, entityOf: EntityOf): string[] {
+  return members.map((t) => entityOf.get(t.id) ?? stemOf(t.name, t.kind === 'interface', kind, profile));
+}
+
+function folderPatterns(members: TypeFact[], kind: string, profile: Profile, entityOf: EntityOf): string[] {
+  const stems = stemsOf(members, kind, profile, entityOf);
+  return members.map((t, i) => templatize(dirname(t.file).split('/'), stems[i]!).join('/'));
+}
+
 function placementOf(members: TypeFact[], kind: string, profile: Profile, entityOf: EntityOf): Placement {
-  const stems = members.map((t) => entityOf.get(t.id) ?? stemOf(t.name, t.kind === 'interface', kind, profile));
+  const stems = stemsOf(members, kind, profile, entityOf);
   return {
     project: mode(members.map((t) => t.project)) ?? '',
-    folderPattern: mode(members.map((t, i) => templatize(dirname(t.file).split('/'), stems[i]!).join('/'))) ?? '',
+    folderPattern: mode(folderPatterns(members, kind, profile, entityOf)) ?? '',
     namespacePattern: mode(members.map((t, i) => templatize(t.namespace.split('.'), stems[i]!).join('.'))) ?? '',
   };
+}
+
+/** Up to three member files to imitate, taken from where the convention places new files when any live there. */
+function examplesOf(members: TypeFact[], placement: Placement, kind: string, profile: Profile, entityOf: EntityOf): string[] {
+  const folders = folderPatterns(members, kind, profile, entityOf);
+  const typical = members.filter((_, i) => folders[i] === placement.folderPattern);
+  return (typical.length ? typical : members).map((t) => t.file).sort().slice(0, 3);
 }
 
 function conventionFor(
@@ -117,7 +133,7 @@ function conventionFor(
       asyncMethods: majority(publicMethods.map((mm) => mm.isAsync)),
     },
     registration,
-    examples: members.map((t) => t.file).sort().slice(0, 3),
+    examples: examplesOf(members, placement, cluster.kind, profile, entityOf),
   };
 }
 

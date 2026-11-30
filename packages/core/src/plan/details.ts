@@ -12,7 +12,7 @@ export interface ComponentDetails {
   kind: string;
   name: string;
   status: PlanStatus;
-  targets: (Targets & { project: string; exists: boolean; interfaceExists: boolean }) | null;
+  targets: (Targets & { project: string; interfaceProject: string | null; exists: boolean; interfaceExists: boolean }) | null;
   convention: {
     role: string; baseType: string | null; attributes: string[]; constructorInjection: boolean;
     lifetime: string | null; asyncMethods: boolean; examples: string[];
@@ -113,6 +113,7 @@ export function planDetails(
       ...base,
       targets: {
         ...t, project: conv.placement.project,
+        interfaceProject: t.interfaceName ? (conv.interfacePlacement ?? conv.placement).project : null,
         exists: existingFiles.has(t.file),
         interfaceExists: t.interfaceFile !== null && existingFiles.has(t.interfaceFile),
       },

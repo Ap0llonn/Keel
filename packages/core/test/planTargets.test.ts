@@ -13,6 +13,7 @@ describe('deriveTargets', () => {
       file: 'src/CleanApi.Application/Supervisors/OrderSupervisor.cs',
       interfaceFile: 'src/CleanApi.Application/Supervisors/IOrderSupervisor.cs',
       namespace: 'CleanApi.Application.Supervisors',
+      interfaceNamespace: 'CleanApi.Application.Supervisors',
     });
   });
 
