@@ -294,16 +294,22 @@ export function MapView({ map, originOf, rowsOf, interfacesOf, selectedId, onSel
 
   const { nodes, edges } = useMemo(() => {
     const real = (id: string) => originOf.get(id) ?? id;
+    // A hidden interface has no card: selecting it selects the cards of the classes that implement it.
+    const selectedCards = new Set<string>();
+    if (selectedId) {
+      selectedCards.add(selectedId);
+      for (const [cls, ifaces] of interfacesOf) if (ifaces.some((i) => i.id === selectedId)) selectedCards.add(cls);
+    }
     const neighbours = new Set<string>();
     if (selectedId) {
       for (const e of map.edges) {
-        if (real(e.from) === selectedId) neighbours.add(e.to);
-        if (real(e.to) === selectedId) neighbours.add(e.from);
+        if (selectedCards.has(real(e.from))) neighbours.add(e.to);
+        if (selectedCards.has(real(e.to))) neighbours.add(e.from);
       }
     }
     const nodes = selectedId === null ? baseNodes : baseNodes.map((n) =>
       n.type !== 'type' && n.type !== 'chip' ? n
-      : real(n.id) === selectedId ? { ...n, className: 'is-selected' }
+      : selectedCards.has(real(n.id)) ? { ...n, className: 'is-selected' }
       : neighbours.has(n.id) ? n
       : { ...n, className: 'is-dimmed' });
 
@@ -313,7 +319,7 @@ export function MapView({ map, originOf, rowsOf, interfacesOf, selectedId, onSel
     const edges: Edge[] = map.edges.filter((e) => !chipIds.has(e.from) && !chipIds.has(e.to)).map((e, i) => {
       const from = positions.get(e.from);
       const to = positions.get(e.to);
-      const active = selectedId !== null && (real(e.from) === selectedId || real(e.to) === selectedId);
+      const active = selectedId !== null && (selectedCards.has(real(e.from)) || selectedCards.has(real(e.to)));
       const planned = e.kind === 'planned';
       const text = planned && e.payload ? e.payload : e.kind === 'dispatches' && active ? 'sends' : undefined;
       // A broken rule draws a violation edge with a "⚠" label; hovering it shows the messages.
