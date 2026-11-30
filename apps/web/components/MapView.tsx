@@ -6,7 +6,7 @@ import {
 } from '@xyflow/react';
 import { createContext, memo, useContext, useEffect, useMemo } from 'react';
 import type { PlanStatus, PlanningMap, PlanningNode } from '@slice-planner/core';
-import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, UNASSIGNED } from '../lib/layout';
+import { HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W } from '../lib/layout';
 import { displayName } from '../lib/names';
 import { statusLabel } from '../lib/planning';
 import { ROLE_LABEL, roleVar } from '../lib/roles';
@@ -145,8 +145,8 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
         selectable: false, draggable: false, focusable: false, connectable: false, zIndex: -2,
       })),
       ...layout.columns.map((c) => ({
-        id: `col:${c.name}`, type: 'column', position: { x: c.x, y: 0 },
-        data: { name: c.name === UNASSIGNED ? UNASSIGNED : c.name, role: c.role },
+        id: `col:${c.column}`, type: 'column', position: { x: c.x, y: 0 },
+        data: { name: c.label, role: c.role },
         selectable: false, draggable: false, focusable: false, connectable: false, zIndex: -1,
       })),
     ];
@@ -158,9 +158,9 @@ export function MapView({ map, selectedId, onSelect, onAddComponent, onConnect, 
         width: NODE_W, height: NODE_H, draggable: false,
       };
     });
-    const slots: Node[] = layout.slots.map((s) => ({
-      id: `slot:${s.slug}:${s.lane}`, type: 'slot', position: { x: s.x, y: s.y },
-      data: { slug: s.slug, row: s.row, lane: s.lane, role: roleOf.get(s.lane) ?? 'other' },
+    const slots: Node[] = layout.slots.filter((s) => s.kinds.length > 0).map((s) => ({
+      id: `slot:${s.slug}:${s.column}`, type: 'slot', position: { x: s.x, y: s.y },
+      data: { slug: s.slug, row: s.row, lane: s.kinds[0]!, role: roleOf.get(s.kinds[0]!) ?? 'other' },
       width: NODE_W, height: NODE_H, selectable: false, draggable: false, focusable: false, connectable: false,
     }));
     return [...background, ...typeNodes, ...slots];

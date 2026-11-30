@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArchitectureMap, MapNode, PlanningMap, PlanningNode } from '@slice-planner/core';
-import { GAP, HEADER_H, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
+import { GAP, HEADER_H, kindsOfColumn, LANE_W, layoutMap, NODE_H, NODE_W, ROW_PAD } from '../lib/layout';
 
 function node(p: Partial<MapNode> & { id: string }): MapNode {
   return {
@@ -15,7 +15,9 @@ function mapOf(nodes: MapNode[], rows = ['Product', 'User', 'Other']): Architect
     columns: ['entry', 'logic', 'data'],
     lanes: [
       { kind: 'Controller', role: 'entry', depth: 0 },
-      { kind: 'Supervisor', role: 'orchestration', depth: 1 },
+      { kind: 'Service', role: 'orchestration', depth: 1 },
+      { kind: 'Handler', role: 'orchestration', depth: 1 },
+      { kind: 'Policy', role: 'orchestration', depth: 1 },
       { kind: 'Repository', role: 'data-access', depth: 2 },
     ],
     rows: rows.map((name) => ({ name })),
@@ -24,32 +26,65 @@ function mapOf(nodes: MapNode[], rows = ['Product', 'User', 'Other']): Architect
 }
 
 const base = [
-  node({ id: 'UsersController', lane: 'Controller', row: 'User' }),
-  node({ id: 'UserSupervisor', lane: 'Supervisor', row: 'User' }),
-  node({ id: 'IUserSupervisor', lane: 'Supervisor', row: 'User', typeKind: 'interface' }),
-  node({ id: 'ProductSupervisor', lane: 'Supervisor', row: 'Product' }),
-  node({ id: 'Repository`1', lane: null, row: 'Other' }),
+  node({ id: 'UsersController', lane: 'Controller', row: 'User', column: 'entry' }),
+  node({ id: 'UserService', lane: 'Service', row: 'User' }),
+  node({ id: 'IUserService', lane: 'Service', row: 'User', typeKind: 'interface' }),
+  node({ id: 'ProductService', lane: 'Service', row: 'Product' }),
+  node({ id: 'Repository`1', lane: null, row: 'Other', column: 'data' }),
 ];
 
 describe('layoutMap', () => {
-  it('orders columns by lane and adds Unassigned last when used', () => {
+  it('has three fixed columns and no Unassigned, even for a laneless node', () => {
     const { columns } = layoutMap(mapOf(base));
-    expect(columns.map((c) => c.name)).toEqual(['Controller', 'Supervisor', 'Repository', 'Unassigned']);
-    expect(columns.map((c) => c.x)).toEqual([0, LANE_W, 2 * LANE_W, 3 * LANE_W]);
-    expect(layoutMap(mapOf(base.slice(0, 4))).columns.map((c) => c.name)).not.toContain('Unassigned');
+    expect(columns.map((c) => c.label)).toEqual(['Entry', 'Logic', 'Data']);
+    expect(columns.map((c) => c.column)).toEqual(['entry', 'logic', 'data']);
+    expect(columns.map((c) => c.role)).toEqual(['entry', 'orchestration', 'data-access']);
+    expect(columns.map((c) => c.x)).toEqual([0, LANE_W, 2 * LANE_W]);
+  });
+
+  it('places a node by its column, not its lane', () => {
+    const m = mapOf([node({ id: 'Odd', lane: 'Controller', row: 'User', column: 'data' })]);
+    const odd = layoutMap(m).nodes[0]!;
+    expect(odd.x).toBe(2 * LANE_W + (LANE_W - NODE_W) / 2);
+  });
+
+  it('orders a cell: interfaces, then lane order, then name', () => {
+    const m = mapOf([
+      node({ id: 'Zed', lane: 'Service' }), node({ id: 'Abe', lane: 'Policy' }),
+      node({ id: 'Mid', lane: 'Handler' }), node({ id: 'Bob', lane: 'Service' }),
+      node({ id: 'IZ', lane: 'Policy', typeKind: 'interface' }),
+    ]);
+    const ys = new Map(layoutMap(m).nodes.map((n) => [n.id, n.y]));
+    const order = [...ys.keys()].sort((a, b) => ys.get(a)! - ys.get(b)!);
+    expect(order).toEqual(['IZ', 'Bob', 'Zed', 'Mid', 'Abe']);
+  });
+
+  it('kindsOfColumn lists kinds by where their nodes sit, empty kinds by role, ties to logic', () => {
+    const m = mapOf([
+      node({ id: 'S1', lane: 'Service' }),
+      node({ id: 'H1', lane: 'Handler', column: 'logic' }),
+      node({ id: 'R1', lane: 'Repository', column: 'data' }),
+      node({ id: 'C1', lane: 'Controller', column: 'entry' }),
+      node({ id: 'T1', lane: 'Policy', column: 'entry' }), node({ id: 'T2', lane: 'Policy', column: 'logic' }),
+    ]);
+    expect(kindsOfColumn(m, 'logic')).toEqual(['Service', 'Handler', 'Policy']);
+    expect(kindsOfColumn(m, 'entry')).toEqual(['Controller']);
+    expect(kindsOfColumn(m, 'data')).toEqual(['Repository']);
+    expect(kindsOfColumn(mapOf([]), 'logic')).toEqual(['Service', 'Handler', 'Policy']);
+    expect(kindsOfColumn(mapOf([]), 'data')).toEqual(['Repository']);
   });
 
   it('stacks a cell vertically with interfaces first', () => {
     const { nodes } = layoutMap(mapOf(base));
-    const iface = nodes.find((n) => n.id === 'IUserSupervisor')!;
-    const impl = nodes.find((n) => n.id === 'UserSupervisor')!;
+    const iface = nodes.find((n) => n.id === 'IUserService')!;
+    const impl = nodes.find((n) => n.id === 'UserService')!;
     expect(iface.x).toBe(impl.x);
     expect(iface.x).toBe(LANE_W + (LANE_W - NODE_W) / 2);
     expect(impl.y - iface.y).toBe(NODE_H + GAP);
   });
 
   it('grows row bands to fit the fullest cell', () => {
-    const crowd = Array.from({ length: 30 }, (_, i) => node({ id: `P${String(i).padStart(2, '0')}Supervisor`, lane: 'Supervisor', row: 'Product' }));
+    const crowd = Array.from({ length: 30 }, (_, i) => node({ id: `P${String(i).padStart(2, '0')}Service`, lane: 'Service', row: 'Product' }));
     const { rows } = layoutMap(mapOf([...base, ...crowd]));
     const product = rows.find((r) => r.name === 'Product')!;
     const user = rows.find((r) => r.name === 'User')!;
@@ -59,7 +94,7 @@ describe('layoutMap', () => {
   });
 
   it('never overlaps nodes', () => {
-    const crowd = Array.from({ length: 30 }, (_, i) => node({ id: `X${i}`, lane: i % 2 ? 'Repository' : null, row: i % 3 ? 'User' : 'Other' }));
+    const crowd = Array.from({ length: 30 }, (_, i) => node({ id: `X${i}`, lane: i % 2 ? 'Repository' : null, row: i % 3 ? 'User' : 'Other', column: (['entry', 'logic', 'data'] as const)[i % 3] }));
     const { nodes } = layoutMap(mapOf([...base, ...crowd]));
     for (const a of nodes) for (const b of nodes) {
       if (a === b) continue;
@@ -74,7 +109,7 @@ describe('layoutMap', () => {
       plannedMethodCount: 0, missing: false,
     });
     const plain = (n: MapNode): PlanningNode => ({ ...n, planned: null, plannedMethodCount: 0, missing: false });
-    const m = mapOf([...base.map(plain), planned('A', 'Supervisor'), planned('B', 'Supervisor')], ['User', 'Order']);
+    const m = mapOf([...base.map(plain), planned('A', 'Service'), planned('B', 'Service')], ['User', 'Order']);
     const pm: PlanningMap = {
       ...m, nodes: m.nodes as PlanningNode[], edges: [], plannedRows: [{ name: 'Order', slug: 'order' }],
     };
@@ -83,15 +118,16 @@ describe('layoutMap', () => {
     expect(order.height).toBe(ROW_PAD * 2 + 3 * (NODE_H + GAP) - GAP);
     // unplanned rows are unchanged and get no slot
     expect(rows.find((r) => r.name === 'User')!.height).toBe(ROW_PAD * 2 + 2 * (NODE_H + GAP) - GAP);
-    expect(slots.map((s) => s.lane)).toEqual(['Controller', 'Supervisor', 'Repository']);
+    expect(slots.map((s) => s.column)).toEqual(['entry', 'logic', 'data']);
+    expect(slots.find((s) => s.column === 'logic')!.kinds).toEqual(['Service', 'Handler', 'Policy']);
     expect(slots.every((s) => s.slug === 'order' && s.row === 'Order')).toBe(true);
     // the slot sits below the cell's nodes
     const b = nodes.find((n) => n.id === 'B')!;
-    expect(slots.find((s) => s.lane === 'Supervisor')).toMatchObject({ x: b.x, y: b.y + NODE_H + GAP });
-    expect(slots.find((s) => s.lane === 'Controller')!.y).toBe(order.y + ROW_PAD);
+    expect(slots.find((s) => s.column === 'logic')).toMatchObject({ x: b.x, y: b.y + NODE_H + GAP });
+    expect(slots.find((s) => s.column === 'entry')!.y).toBe(order.y + ROW_PAD);
   });
 
-  it('gives an empty plan row a "+" slot in every lane', () => {
+  it('gives an empty plan row a "+" slot in every column', () => {
     const plain = (n: MapNode): PlanningNode => ({ ...n, planned: null, plannedMethodCount: 0, missing: false });
     const m = mapOf(base.slice(0, 4), ['Product', 'User']);
     const pm: PlanningMap = {

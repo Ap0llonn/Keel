@@ -1,4 +1,5 @@
-import type { ArchitectureMap, MapNode, PlanningNode } from '@slice-planner/core';
+import type { ArchitectureMap, Column, MapNode, PlanningNode } from '@slice-planner/core';
+import { COLUMN_LABEL } from './roles';
 
 export const NODE_W = 220;
 export const NODE_H = 52;
@@ -6,29 +7,50 @@ export const GAP = 14;
 export const LANE_W = 260;
 export const ROW_PAD = 28;
 export const HEADER_H = 40;
-export const UNASSIGNED = 'Unassigned';
+const COLUMNS: Column[] = ['entry', 'logic', 'data'];
+const COLUMN_ROLE: Record<Column, string> = { entry: 'entry', logic: 'orchestration', data: 'data-access' };
+const ROLE_COLUMN: Record<string, Column> = { entry: 'entry', orchestration: 'logic', 'data-access': 'data' };
 
-export interface PositionedNode { id: string; x: number; y: number; laneIndex: number; rowIndex: number }
+export interface PositionedNode { id: string; x: number; y: number; columnIndex: number; rowIndex: number }
 export interface Band { name: string; y: number; height: number }
-export interface Column { name: string; role: string; x: number }
-/** Room for the "+" button in one lane cell of a planned row. */
-export interface Slot { slug: string; row: string; lane: string; x: number; y: number }
+export interface LayoutColumn { column: Column; label: string; role: string; x: number }
+/** Room for the "+" button in one column cell of a planned row. */
+export interface Slot { slug: string; row: string; column: Column; kinds: string[]; x: number; y: number }
+
+type Laned = Pick<ArchitectureMap, 'lanes'> & { nodes: Pick<MapNode, 'lane' | 'column'>[] };
 
 /**
- * Deterministic grid: one column per lane (Unassigned last), one band per slice row.
- * Rows named in `plannedRows` (empty or not) get one "+" slot below the nodes of every lane cell.
+ * Kinds (in lane order) whose nodes mostly sit in `column`; ties go to logic.
+ * A kind with no nodes goes by its role (unknown roles to logic).
+ */
+export function kindsOfColumn(map: Laned, column: Column): string[] {
+  return map.lanes
+    .filter((lane) => {
+      const counts: Record<Column, number> = { entry: 0, logic: 0, data: 0 };
+      for (const n of map.nodes) if (n.lane === lane.kind) counts[n.column]++;
+      const top = Math.max(...COLUMNS.map((c) => counts[c]));
+      if (top === 0) return (ROLE_COLUMN[lane.role] ?? 'logic') === column;
+      const winners = COLUMNS.filter((c) => counts[c] === top);
+      return (winners.includes('logic') ? 'logic' : winners[0]) === column;
+    })
+    .map((l) => l.kind);
+}
+
+/**
+ * Deterministic grid: three columns (entry, logic, data), one band per slice row.
+ * Rows named in `plannedRows` (empty or not) get one "+" slot below the nodes of every column cell.
  */
 export function layoutMap(
   map: Pick<ArchitectureMap, 'lanes' | 'rows'> & {
     nodes: (MapNode | PlanningNode)[];
     plannedRows?: { name: string; slug: string }[];
   },
-): { nodes: PositionedNode[]; rows: Band[]; columns: Column[]; slots: Slot[] } {
-  const columns: Column[] = map.lanes.map((l, i) => ({ name: l.kind, role: l.role, x: i * LANE_W }));
-  const laneIndex = new Map(map.lanes.map((l, i) => [l.kind, i]));
-  const unassigned = map.nodes.some((n) => n.lane === null || !laneIndex.has(n.lane));
-  if (unassigned) columns.push({ name: UNASSIGNED, role: 'other', x: columns.length * LANE_W });
-  const colOf = (lane: string | null) => (lane !== null && laneIndex.has(lane) ? laneIndex.get(lane)! : columns.length - 1);
+): { nodes: PositionedNode[]; rows: Band[]; columns: LayoutColumn[]; slots: Slot[] } {
+  const columns: LayoutColumn[] = COLUMNS.map((column, i) => ({
+    column, label: COLUMN_LABEL[column], role: COLUMN_ROLE[column], x: i * LANE_W,
+  }));
+  const laneOrder = new Map(map.lanes.map((l, i) => [l.kind, i]));
+  const laneRank = (lane: string | null) => (lane !== null && laneOrder.has(lane) ? laneOrder.get(lane)! : map.lanes.length);
 
   const rowNames = map.rows.map((r) => r.name);
   const rowIndex = new Map(rowNames.map((r, i) => [r, i]));
@@ -38,17 +60,18 @@ export function layoutMap(
   for (const n of map.nodes) addRow(n.row);
   for (const r of map.plannedRows ?? []) addRow(r.name);
 
-  // Group into cells, interfaces first then by name.
+  // Group into cells (row x column): interfaces first, then lane order, then name.
   const cells = new Map<string, (MapNode | PlanningNode)[]>();
   for (const n of map.nodes) {
-    const key = `${rowIndex.get(n.row)}:${colOf(n.lane)}`;
+    const key = `${rowIndex.get(n.row)}:${COLUMNS.indexOf(n.column)}`;
     const list = cells.get(key);
     if (list) list.push(n);
     else cells.set(key, [n]);
   }
   for (const list of cells.values()) {
     list.sort((a, b) =>
-      Number(b.typeKind === 'interface') - Number(a.typeKind === 'interface') || a.name.localeCompare(b.name));
+      Number(b.typeKind === 'interface') - Number(a.typeKind === 'interface')
+      || laneRank(a.lane) - laneRank(b.lane) || a.name.localeCompare(b.name));
   }
 
   // A planned row keeps one empty slot per cell, room for the "+" button.
@@ -73,17 +96,17 @@ export function layoutMap(
         id: n.id,
         x: c * LANE_W + (LANE_W - NODE_W) / 2,
         y: rows[r]!.y + ROW_PAD + i * (NODE_H + GAP),
-        laneIndex: c,
+        columnIndex: c,
         rowIndex: r,
       }),
     );
   }
   const slots: Slot[] = [];
   for (const [r, slug] of slugOfRow) {
-    map.lanes.forEach((lane, c) => {
+    columns.forEach((col, c) => {
       const count = cells.get(`${r}:${c}`)?.length ?? 0;
       slots.push({
-        slug, row: rowNames[r]!, lane: lane.kind,
+        slug, row: rowNames[r]!, column: col.column, kinds: kindsOfColumn(map, col.column),
         x: c * LANE_W + (LANE_W - NODE_W) / 2,
         y: rows[r]!.y + ROW_PAD + count * (NODE_H + GAP),
       });
