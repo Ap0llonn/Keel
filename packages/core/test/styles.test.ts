@@ -3,6 +3,9 @@ import { buildTypeGraph, clusterTypes, CSHARP_PROFILE, inferConventions, placeCo
 import { placeInStyle } from '../src/styles/place.js';
 import { chainFacts, chainTypes } from './fixtures.js';
 import { makeType } from './helpers.js';
+import { folderAppFacts } from './folderAppFixture.js';
+import { detectSlices, orderLayers } from '../src/index.js';
+import { rowsInStyle } from '../src/styles/rows.js';
 import { STYLES, DEFAULT_STYLE_ID, styleById, parseStyle } from '../src/styles/schema.js';
 
 describe('styles', () => {
@@ -125,5 +128,44 @@ describe('placeInStyle', () => {
       expect(r.placements.get(t.id)).toEqual(layer.placements.get(t.id));
     }
     expect(r.placements.get(id('User'))!.overridden).toBe(true);
+  });
+});
+
+describe('rowsInStyle', () => {
+  const setup = () => {
+    const base = folderAppFacts();
+    // The shared fixture has no Shared folder; add one locally.
+    const facts = { ...base, types: [...base.types, makeType({ name: 'PricingService', id: 'App.PricingService', namespace: 'App.Shared.Pricing', project: 'App', file: 'Shared/Pricing/PricingService.cs' })] };
+    const clusters = clusterTypes(facts);
+    const layers = orderLayers(facts, buildTypeGraph(facts), clusters);
+    return { facts, slices: detectSlices(facts, clusters, layers) };
+  };
+
+  it('takes feature folders as rows under vertical slices', () => {
+    const { facts, slices } = setup();
+    const r = rowsInStyle(styleById('vertical-slices')!, facts.types, slices);
+    expect(r.rows).toEqual(['Customers', 'Orders', 'Shared']);
+    expect(r.rowOf.get('App.CancelOrderHandler')).toBe('Orders');
+    expect(r.rowOf.get('App.PricingService')).toBe('Shared');
+    expect(r.rowOf.has('App.AppDb')).toBe(false);
+  });
+
+  it('ignores a file directly in a feature root', () => {
+    const { facts, slices } = setup();
+    const stray = makeType({ name: 'Stray', id: 'App.Stray', project: 'App', file: 'Features/Stray.cs' });
+    const r = rowsInStyle(styleById('vertical-slices')!, [...facts.types, stray], slices);
+    expect(r.rowOf.has('App.Stray')).toBe(false);
+  });
+
+  it('lists Shared only when used', () => {
+    const t = makeType({ name: 'A', id: 'App.A', project: 'App', file: 'Features/Orders/A.cs' });
+    expect(rowsInStyle(styleById('vertical-slices')!, [t], []).rows).toEqual(['Orders']);
+  });
+
+  it('uses detected slices under layered', () => {
+    const { facts, slices } = setup();
+    const r = rowsInStyle(styleById('layered')!, facts.types, slices);
+    expect(r.rows).toEqual(slices.map((s) => s.name));
+    expect(r.rowOf.get('App.CancelOrderHandler')).toBe('Order');
   });
 });
